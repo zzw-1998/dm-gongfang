@@ -1,0 +1,164 @@
+<p align="center">
+  <img src="frontend/public/zongzi.png" alt="DM Gongfang Logo" width="84" />
+</p>
+
+<h1 align="center">DM 工坊 (DM Gongfang)</h1>
+
+<p align="center">
+  <strong>Local-first desktop toolkit for Clinical Research Data Management (DM) — built with strict software/data isolation, outbound privacy guardrails, deterministic OOXML form filling, and zero-trace AI review.</strong>
+</p>
+
+<p align="center">
+  <a href="#english">English</a> &nbsp;|&nbsp; <a href="#中文说明">中文说明</a> &nbsp;|&nbsp; <a href="PROJECT_HANDOFF.md">Architecture &amp; Maintenance</a> &nbsp;|&nbsp; <a href="LICENSE">MIT License</a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" />
+  <img src="https://img.shields.io/badge/node-%3E%3D24.16-brightgreen.svg" alt="Node.js 24.16+" />
+  <img src="https://img.shields.io/badge/tests-65%20passing-success.svg" alt="65 Automated Tests" />
+  <img src="https://img.shields.io/badge/data-100%25%20local--first-teal.svg" alt="Local-First" />
+</p>
+
+---
+
+<a id="english"></a>
+
+## English
+
+### Why DM Gongfang?
+
+Clinical Data Managers (DMs) routinely juggle multiple concurrent clinical studies while operating under strict confidentiality, GCP, and audit-trail requirements. **DM Gongfang** was built directly from frontline DM workflow pain points rather than as a generic AI wrapper:
+
+- **Milestone & SOP clarity**: Replace ad-hoc memory checks and manual SOP hunting with structured milestone checklists, repeatable multi-round task logs, contract/enrollment tracking, and one-click pre-filling for controlled Word sign-off forms.
+- **Database build preparation**: Keep blank CRF parsing/de-identification, structured Excel dictionaries, DS/ECS drafting, standard checks, and reusable study knowledge local and repeatable via pluggable add-ons.
+- **Compliance-safe AI assistance**: Generic desktop AI agents often request broad filesystem permissions and persist sensitive chat logs. DM Gongfang confines AI strictly to a scoped **Project File Workspace**, scans outbound text locally for PHI/PII before sending, requires explicit per-request human confirmation, stores **zero raw conversation transcripts**, and outputs an editable review draft that enters the workspace only when manually approved.
+
+### Core Architecture & Privacy Boundaries
+
+| Layer | Responsibility | Data Boundary |
+| :--- | :--- | :--- |
+| **Software Layer** (this repo) | React UI (`frontend/`), zero-framework Node.js loopback server (`integration/`), Windows desktop launcher (`scripts/Launcher.cs`), and 65 synthetic automated tests (`test/`). | Contains **zero** study data, **zero** internal SOP templates, and **zero** credentials. |
+| **Local Data Layer** (user PC only) | SQLite database, versioned project files, local knowledge base originals, DPAPI-encrypted API keys, and verified offline backups (`%LOCALAPPDATA%/DMWorkbench/data`). | Never synced to cloud; strictly separated from the software folder. |
+| **User Config & Add-ons** | Account-local Word form slot maps (`form-layouts.json`), local desktop launchers (`local-launchers.json`), and SHA-256 verified optional tool plugins (`optional/`). | Loaded locally with integrity verification; private templates remain strictly on the user's machine. |
+
+### Key Features
+
+1. **Multi-Project Overview & Structured DM Workflows**
+   - Unified dashboard for active studies, milestone completion, center-level enrollment totals, contract/invoice schedules, and upcoming due reminders.
+   - Built-in workflow presets (Randomization, Full DM, Combined) plus importable/exportable custom workflow packs, sub-checklists, and repeatable multi-round task histories.
+2. **Project File Workspace with Version Lineage**
+   - Versioned storage for de-identified CRFs, dictionaries, DS, ECS, protocols, and review outputs with SHA-256 fingerprints, state transitions, value diffing, local Office working copies, and artifact input lineage.
+3. **Deterministic OOXML Word Form Pre-Filling**
+   - Matches user-supplied blank `.docx` templates by SHA-256 fingerprint, previews every exact change before writing, preserves original header tab alignment, inherited non-bold typography, and aligned checkboxes, while strictly leaving professional opinions and signatures manual.
+4. **Zero-Trace Outbound-Guarded AI Review & Local MCP**
+   - Works with any OpenAI Chat Completions–compatible endpoint (local Ollama or remote HTTPS with optional CONNECT proxy). API keys are encrypted per-Windows-user via DPAPI.
+   - Local preflight scanner checks red/yellow privacy zones (IDs, contact info, subject-level records, small-cell re-identification risks) and displays exact outbound snippets before human confirmation.
+   - Responses stay ephemeral in an editable right-hand review draft; saving or clearing wipes the temporary chat session.
+   - Includes a scoped, short-lived-token local **MCP** endpoint (`/mcp`, JSON-RPC `2025-11-25`) restricted to explicitly authorized file versions and indexed knowledge entries.
+5. **Categorized Local Knowledge Base & Modular Add-On Host**
+   - Local SQLite FTS5 full-text search across categorized references (`SOP`, `DS`, `ECS`, `Protocol`, `Standards`) with immutable source locators and conflict indicators.
+   - Plug-in host with manifest fingerprint pinning, per-file SHA-256 checks, process isolation, and rollback support; also includes an offline browser-side follow-up roster reconciler.
+
+### Visual Walkthrough *(100% Synthetic Demo Data)*
+
+> **Data Safety Notice:** All screenshots below were captured in an isolated environment using purely synthetic demo studies (`ONC-SIM-2026`, `CARD-SIM-2026`) and contain no real clinical study, sponsor, site, or patient information.
+
+| Dashboard Overview | Structured Milestones & Repeatable Rounds |
+| :---: | :---: |
+| ![Overview](docs/screenshots/01-overview.png) | ![Milestones](docs/screenshots/02-milestones.png) |
+
+| Outbound Privacy Pre-Check & Human Gate | Zero-Trace Editable AI Review Draft |
+| :---: | :---: |
+| ![AI Guardrail](docs/screenshots/03-ai-guardrail.png) | ![Draft Review](docs/screenshots/04-draft-review.png) |
+
+| Categorized Local Knowledge Base & Citations | Modular Add-On Architecture & DM Tool Chain |
+| :---: | :---: |
+| ![Knowledge Base](docs/screenshots/05-knowledge-base.png) | ![Add-ons](docs/screenshots/06-addons.png) |
+
+### Quick Start (From Source)
+
+Requires **Node.js 24.16+** (uses built-in `node:sqlite` and `node:test`).
+
+```powershell
+# 1. Install dependencies
+npm.cmd ci
+
+# 2. Run the full automated test suite (65 synthetic tests)
+npm.cmd test
+
+# 3. Build the frontend bundle
+npm.cmd run build
+```
+
+#### Run in an Isolated Trial Environment (Recommended)
+
+```powershell
+$dmTrial = Join-Path ([IO.Path]::GetTempPath()) ('dm-trial-' + [guid]::NewGuid())
+$env:APPDATA = Join-Path $dmTrial 'roaming'
+$env:LOCALAPPDATA = Join-Path $dmTrial 'local'
+Remove-Item Env:DM_WORKBENCH_DATA -ErrorAction SilentlyContinue
+$env:DM_WORKBENCH_PORT = '3326'
+npm.cmd start
+```
+
+Then open `http://127.0.0.1:3326` in your browser. Press `Ctrl+C` to stop.
+
+- **Windows Native Launcher**: Run `scripts/build-launcher.ps1` (uses Windows .NET Framework `csc.exe`, zero external runtime dependencies) to compile `DM工坊.exe`, which launches a centered 16:9 Edge/Chrome app window on `127.0.0.1:3026`.
+- **Source Integrity Audit**: Run `node scripts/audit-source.mjs` to verify all tracked files against the repository allowlist and binary/secret checks.
+
+---
+
+<a id="中文说明"></a>
+
+## 中文说明
+
+### 项目定位
+
+**DM 工坊（DM Gongfang）** 是一款面向临床研究数据管理（DM）一线日常工作的**纯本地桌面工具**。整个项目围绕真实岗位痛点打磨，核心原则是**减少机械重复、严守临床数据合规与保密边界**：
+
+- **里程碑与 SOP 节点清单化**：将分散在 SOP 中的各阶段前置任务、交付物清单与多轮可重复核查任务结构化沉淀，同时集中管理合同开票与各分中心入组进度，不再单纯依赖个人记忆。
+- **受控 Word 签字附件确定性预填**：按空白原件 SHA-256 指纹校验本机受控模板，预填项目编号、名称、版本号与业务勾选项，自动处理页眉右对齐防折行、字体继承与复选框对齐，专业审阅意见与签字日期严格保留人工办理。
+- **软件层 + 数据层分离与可插拔专业组件**：仓库本身仅包含通用的软件底座；业务数据、私有知识库原件、模板定位配置及 API 密钥全部存于个人本机；CRF 本地解析脱敏、DS/ECS 结构转换、R 自动 QC、CDISC 离线校验等能力通过经指纹校验的附加组件按需挂载。
+- **克制的“不留痕”受控 AI 辅助**：针对传统 Agent 权限宽、留痕多的问题，内置临床研究场景指令，将 AI 严格限定在项目文件工作区内；每次外发前先由本机程序扫描敏感信息（红区拦截、存疑人工逐次确认并明示实际发送片段），交互过程不落盘留存敏感原文，仅在右侧输出可实时编辑的审核草稿，经人工确认后才保存到工作区归档。
+
+### 主要功能模块
+
+1. **多项目概览与台账**：在研项目汇总、节点进度、分中心累计入组、合同与开票计划、到期待办提醒。
+2. **项目里程碑与流程包**：支持通用四节点及三类内置 DM 流程预设（单纯随机化、完整数据管理、随机化 + 数据管理），支持 Excel/CSV 批量导入任务步骤、可重复多轮记录及自定义个人流程包。
+3. **项目文件工作区**：统一管理方案、已脱敏 CRF、数据字典、DS、ECS、审阅报告与签字附件副本，支持版本演进、SHA-256 指纹、差异对比、来源血缘追溯与本机 Office 副本编辑。
+4. **本机分类知识库与检索**：按 `SOP` / `DS` / `ECS` / `方案` / `标准` 等分类管理本机资料，基于 SQLite FTS5 建立可溯源全文索引，支持批量导入、版本冲突提示与原文定位。
+5. **受控 AI 对话、固定审阅与本机 MCP**：支持兼容 OpenAI Chat Completions 的本机或远程 HTTPS 接口（密钥经 Windows DPAPI 当前账户加密、远程连接支持可选代理），内置本机只读短时令牌 MCP 端点（`/mcp`）。
+6. **扩展台与离线预检**：支持按 SHA-256 登记本机桌面工具入口，并内置全离线浏览器端随访名单预检与标准名单导出工具。
+7. **本机校验备份与隔离恢复**：支持在「设置 → 备份与恢复」中生成含完整性校验的快照并恢复至独立空目录。
+
+### 源码运行与测试
+
+环境要求：**Node.js 24.16 及以上**（直接使用内置 `node:sqlite` 与 `node:test`）。
+
+```powershell
+# 安装依赖
+npm.cmd ci
+
+# 运行全部 65 项全合成自动化测试
+npm.cmd test
+
+# 构建前端界面与任务步骤模板
+npm.cmd run build
+```
+
+推荐先在隔离的临时账户目录中试运行（不触碰日常数据目录）：
+
+```powershell
+$dmTrial = Join-Path ([IO.Path]::GetTempPath()) ('dm-trial-' + [guid]::NewGuid())
+$env:APPDATA = Join-Path $dmTrial 'roaming'
+$env:LOCALAPPDATA = Join-Path $dmTrial 'local'
+Remove-Item Env:DM_WORKBENCH_DATA -ErrorAction SilentlyContinue
+$env:DM_WORKBENCH_PORT = '3326'
+npm.cmd start
+```
+
+启动后在浏览器打开 `http://127.0.0.1:3326` 即可体验。更多模块结构、环境变量与打包说明见 [架构与维护说明](PROJECT_HANDOFF.md)。
+
+### 开源协议
+
+本项目基于 [MIT License](LICENSE) 开源。

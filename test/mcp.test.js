@@ -1,0 +1,32 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import fs from 'node:fs';import path from 'node:path';import os from 'node:os';import {once} from 'node:events';
+import {createServer} from '../integration/server.js';
+test('MCP 握手、能力发现、版本授权、越权拒绝与撤销；无插件时只读核心可用',async t=>{
+ const tmp=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'dm-mcp-'))),app=path.join(tmp,'app');fs.mkdirSync(app);
+ const server=createServer({software:app,defaultRoot:path.join(tmp,'root'),settingsFile:path.join(tmp,'s.json'),override:'',catalogOptions:{tempRoot:path.join(tmp,'jobs')}});
+ server.listen(0,'127.0.0.1');await once(server,'listening');t.after(async()=>{await new Promise(r=>server.close(r));fs.rmSync(tmp,{recursive:true,force:true});});
+ const origin='http://127.0.0.1:'+server.address().port;
+ const api=async(route,b)=>{const form=b instanceof FormData,r=await fetch(origin+'/api/'+route,{method:'POST',headers:form?{origin}:{origin,'content-type':'application/json'},body:form?b:JSON.stringify(b)});if(!r.ok)throw Error((await r.json()).error);return r.json();};
+ const project=async code=>(await api('projects',{name:code,code,short_name:code})).createdProjectId,one=await project('SYN1'),two=await project('SYN2');
+ const file=async(p,n)=>{const f=new FormData();f.set('file',new Blob(['# example\nsynthetic text']),n);f.set('approved','yes');f.set('kind','其他资料');return api('projects/'+p+'/workspace/import',f);};
+ const a=await file(one,'public.md'),privateFile=await file(one,'private.md'),other=await file(two,'other.md');let token;
+ const rpc=(method,params,extra={},notification=false)=>fetch(origin+'/mcp',{method:'POST',headers:{'content-type':'application/json','mcp-protocol-version':'2025-11-25',...(token?{authorization:'Bearer '+token}:{}),...extra},body:JSON.stringify({jsonrpc:'2.0',...(notification?{}:{id:1}),method,params})});
+ assert.equal((await rpc('initialize',{})).status,403);
+ await assert.rejects(api('mcp/access',{enabled:true,category:'synthetic',project:one,versions:[other.id],files:[]}));
+ const g=await api('mcp/access',{enabled:true,category:'synthetic',project:one,versions:[a.id],files:[],analysis:true});
+ assert.equal((await rpc('initialize',{})).status,401);token=g.token;
+ assert.equal((await rpc('initialize',{}, {origin:'https://different.invalid'})).status,403);
+ assert.equal((await (await rpc('initialize',{})).json()).result.protocolVersion,'2025-11-25');
+ assert.equal((await rpc('notifications/initialized',{}, {},true)).status,202);
+ const list=(await (await rpc('tools/list',{})).json()).result.tools.map(t=>t.name);
+ assert(list.includes('workspace.read_registered_artifact'));assert(!list.includes('ds.inspect'));assert(!list.some(n=>n.includes('write')));
+ const call=async(name,args)=>(await (await rpc('tools/call',{name,arguments:args})).json()).result;
+ const item=async(name,args)=>JSON.parse((await call(name,args)).content[0].text);
+ assert.equal((await item('project.list',{}))[0].id,one);assert.deepEqual((await item('workspace.list_artifacts',{})).map(v=>v.id),[a.id]);
+ assert.equal((await item('workspace.read_registered_artifact',{version:a.id})).sha,a.sha);
+ for(const args of [{version:other.id},{version:privateFile.id},{version:a.id,path:'test'},{version:'../example'}])assert.equal((await call('workspace.read_registered_artifact',args)).isError,true);
+ assert.equal((await call('workspace.delete',{})).isError,true);assert.equal((await call('report.preview',{version:a.id})).isError,true);
+ assert.deepEqual(await item('knowledge.search',{query:'example'}),[]);
+ await api('mcp/access',{enabled:false});assert.equal((await rpc('tools/list',{})).status,403);
+});
+

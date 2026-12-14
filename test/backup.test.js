@@ -1,0 +1,45 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import {createStore} from '../integration/data-root.js';
+import {backups} from '../integration/backup.js';
+import {createHash} from 'node:crypto';
+import {Readable} from 'node:stream';
+import {projectWorkspace} from '../integration/workspace.js';
+
+test('备份恢复到独立空目录，跨软件升级保留项目、知识库和版本化产物，篡改阻止恢复',async t=>{
+  const temp=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'dm-backup-')));t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
+  const software=path.join(temp,'app'),root=path.join(temp,'private');fs.mkdirSync(software);
+  const opts={software,defaultRoot:root,settingsFile:path.join(temp,'config.json'),override:''};
+  const store=createStore(opts),project=store.addProject('合成恢复验证').createdProjectId,service=backups(store);
+  const run='12345678-1234-1234-1234-123456789012',rel=path.join('projects',project,'tool-runs',run,'result.txt'),bytes=Buffer.from('synthetic result');
+  fs.mkdirSync(path.dirname(path.join(root,rel)),{recursive:true});fs.writeFileSync(path.join(root,rel),bytes);
+  store.updateRecord('tool-run.'+run,()=>({id:run,project,files:['result.txt']}));
+  store.withDb(db=>{db.exec('CREATE TABLE library_files(id TEXT PRIMARY KEY,bytes BLOB)');db.prepare('INSERT INTO library_files VALUES(?,?)').run('sample',bytes);},false);
+  const ws=projectWorkspace(store),form=new FormData();
+  form.set('kind','其他资料');form.set('approved','yes');form.set('file',new Blob([bytes]),'synthetic.txt');
+  const envelope=new Request('http://localhost/',{method:'POST',body:form}),req=Readable.fromWeb(envelope.body);
+  req.headers={'content-type':envelope.headers.get('content-type')};
+  const registered=await ws.upload(project,req);
+  fs.writeFileSync(path.join(root,'library','templates','sample.txt'),bytes);
+  fs.mkdirSync(path.join(root,'temp'));fs.writeFileSync(path.join(root,'temp','private.txt'),'ephemeral');
+  const snapshot=service.create(),dir=path.join(root,'backups',snapshot.id);
+  assert.equal(service.list()[0].id,snapshot.id);assert(!fs.existsSync(path.join(dir,'temp')));
+  assert.throws(()=>service.restore(snapshot.id,root));assert.throws(()=>service.restore(snapshot.id,software));
+  const restored=path.join(temp,'restore'),result=service.restore(snapshot.id,restored);
+  assert.equal(result.files,snapshot.files);assert.equal(store.activeRoot(),root);
+  assert(fs.readFileSync(path.join(restored,rel)).equals(bytes));
+  assert(fs.readFileSync(path.join(restored,'library','templates','sample.txt')).equals(bytes));
+  const restoredDb=new DatabaseSync(path.join(restored,'db','integrated.sqlite'),{readOnly:true});
+  try{assert.equal(restoredDb.prepare('SELECT id FROM projects').get().id,project);
+    assert.equal(createHash('sha256').update(restoredDb.prepare('SELECT bytes FROM library_files').get().bytes).digest('hex'),createHash('sha256').update(bytes).digest('hex'));
+  }finally{restoredDb.close();}
+  assert.throws(()=>service.restore(snapshot.id,restored),/为空/);
+  const newer=path.join(temp,'new-app');fs.mkdirSync(newer);const upgraded=createStore({...opts,software:newer});
+  assert.equal(upgraded.select(restored,'open').projects[0].id,project);assert(projectWorkspace(upgraded).getVersion(project,registered.id).bytes.equals(bytes));
+  store.select(root,'open');fs.writeFileSync(path.join(dir,rel),'wrong');const dest=path.join(temp,'rejected');
+  assert.throws(()=>service.restore(snapshot.id,dest),/指纹/);assert(!fs.existsSync(dest));
+});
