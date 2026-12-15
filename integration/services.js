@@ -33,13 +33,29 @@ function modelBase(url){
   return u.origin+path;
 }
 function sameModelBase(old,base){try{return !!old&&modelBase(parseAddress(old))===base;}catch{return false;}}
+const sessionSecrets=new Map();
 function protect(value,decrypt=false) {
-  const method=decrypt?'Unprotect':'Protect';
-  const source=decrypt?value:Buffer.from(value).toString('base64');
-  const script=`Add-Type -AssemblyName System.Security; $b=[Convert]::FromBase64String([Console]::In.ReadToEnd()); [Console]::Write([Convert]::ToBase64String([Security.Cryptography.ProtectedData]::${method}($b,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser)))`;
-  const result=spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],{input:source,encoding:'utf8',windowsHide:true,timeout:15000});
-  if(result.status!==0||!result.stdout?.trim()) throw Error('当前 Windows 账户无法处理此密钥，请重新配置连接。');
-  return decrypt?Buffer.from(result.stdout.trim(),'base64').toString('utf8'):result.stdout.trim();
+  if(process.platform==='win32'){
+    const method=decrypt?'Unprotect':'Protect';
+    const source=decrypt?value:Buffer.from(value).toString('base64');
+    const script=`Add-Type -AssemblyName System.Security; $b=[Convert]::FromBase64String([Console]::In.ReadToEnd()); [Console]::Write([Convert]::ToBase64String([Security.Cryptography.ProtectedData]::${method}($b,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser)))`;
+    const result=spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],{input:source,encoding:'utf8',windowsHide:true,timeout:15000});
+    if(result.status!==0||!result.stdout?.trim()) throw Error('当前 Windows 账户无法处理此密钥，请重新配置连接。');
+    return decrypt?Buffer.from(result.stdout.trim(),'base64').toString('utf8'):result.stdout.trim();
+  }
+  if(decrypt){
+    if(value==='env:DM_GONGFANG_API_KEY'){
+      const key=process.env.DM_GONGFANG_API_KEY;
+      if(typeof key!=='string'||!key.trim()||/[\r\n\0]/.test(key))throw Error('环境变量 DM_GONGFANG_API_KEY 未设置或包含换行。非 Windows 系统不会把密钥写入磁盘。');
+      return key.trim();
+    }
+    const key=typeof value==='string'?sessionSecrets.get(value):undefined;
+    if(!key)throw Error('此密钥只保存在当前进程内存中，重启后已失效。请重新填写，或设置环境变量 DM_GONGFANG_API_KEY。密钥不会写入磁盘。');
+    return key;
+  }
+  const handle='session:'+randomUUID();
+  sessionSecrets.set(handle,value);
+  return handle;
 }
 function idOf(input) {
   const id=textField(input,64,'标识');
@@ -86,6 +102,8 @@ export function coreServices(store,{apiFetch=fetch,crypt=protect,proxyFetch=tunn
         const key=textField(input.key,4096,'密钥');
         if(/[\r\n\0]/.test(key)) throw Error('密钥包含非法字符。');
         sealed=crypt(key);
+      }else if(!sealed&&!local(url)&&crypt===protect&&process.platform!=='win32'&&process.env.DM_GONGFANG_API_KEY){
+        sealed='env:DM_GONGFANG_API_KEY';
       }
       if(!local(url)&&!sealed) throw Error('请输入此地址的 API 密钥。');
       return {id,name,base,model,proxy:proxyAddress(input.proxy??old?.proxy??''),sealed:sealed||'',region:String(input.region||'').trim().slice(0,100),allowProjectCloud:input.allowProjectCloud===true};

@@ -59,6 +59,7 @@ export function createStore({software, settingsFile, defaultRoot, override}) {
     const marker = path.join(root, markerName);
     if (!fs.existsSync(marker)) throw Error('未找到个人版数据目录标识。请确认位置或重新连接磁盘。');
     const meta = JSON.parse(fs.readFileSync(marker, 'utf8'));
+    // personal-dm is the on-disk workspace marker, not the public app id. Renaming it would hide existing DMWorkbench directories.
     if (meta.format !== 'personal-dm' || !meta.id) throw Error('这个目录不是个人版工作区。');
     if (meta.schema_version !== schemaVersion) throw Error('数据格式版本不兼容，请使用与数据匹配的软件版本。');
     if (!fs.existsSync(dbFile(root))) throw Error('数据目录中的数据库缺失，请重新定位或恢复备份。');

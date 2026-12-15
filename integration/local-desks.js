@@ -68,7 +68,7 @@ export function localDesks(filename,{start=spawn}={}){
     const service=app.kind==='service',url=service?'http://127.0.0.1:'+app.port+app.route:null;
     if(service&&await probe(app))return {state:'ready',url};
     if(!service&&windows.has(app.id))return {state:'running'};
-    if(!service&&process.platform!=='win32')throw Error('此桌面程序需要 Windows。');
+    if(!service&&process.platform!=='win32')return {state:'unavailable',notice:'桌面程序只能在 Windows 上打开。请改用本机服务入口，或在 Windows 上使用已登记的程序。'};
     const env=childEnv();
     if(service){env.DM_EXTENSION_PORT=String(app.port);env.PREVIEW_PORT=String(app.port);}
     const child=start(service?process.execPath:app.file,service?[app.file]:[],{

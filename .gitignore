@@ -3,6 +3,14 @@
 !/LICENSE
 !/README.md
 !/PROJECT_HANDOFF.md
+!/SECURITY.md
+!/CHANGELOG.md
+!/CONTRIBUTING.md
+!/.github/
+/.github/*
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/ci.yml
 !/docs/
 /docs/*
 !/docs/screenshots/
@@ -64,6 +72,7 @@
 !/scripts/stage-first-party.mjs
 !/scripts/step-template.mjs
 !/scripts/audit-source.mjs
+!/scripts/demo.mjs
 !/.githooks/
 /.githooks/*
 !/.githooks/pre-commit
@@ -119,3 +128,4 @@
 !/test/roster-prep.test.js
 !/test/local-desks.test.js
 !/test/presets-models.test.js
+!/test/public-ready.test.js

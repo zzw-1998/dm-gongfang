@@ -21,7 +21,8 @@ $dest = [IO.Path]::GetFullPath($Destination)
 if ($Edition -eq 'Personal' -and !$FirstPartyPackages.Count) {throw 'Select at least one approved first-party package.'}
 if ($Edition -eq 'Core' -and $FirstPartyPackages.Count) {throw 'Core packages do not include plugin runtimes.'}
 $suffix=if ($Edition -eq 'Personal') {'-personal'} else {''}
-$zip = Join-Path $dest "DMWorkbench-$version$suffix-windows-x64.zip"
+# Public archive name. The on-disk data directory stays DMWorkbench so existing installs keep their files.
+$zip = Join-Path $dest "dm-gongfang-$version$suffix-windows-x64.zip"
 if (Test-Path -LiteralPath $zip) {throw 'Package already exists.'}
 $stage = Join-Path ([IO.Path]::GetTempPath()) ('dm-package-'+[guid]::NewGuid())
 [IO.Directory]::CreateDirectory($stage) | Out-Null

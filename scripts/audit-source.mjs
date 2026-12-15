@@ -3,11 +3,12 @@ import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 
 const allowed=new Set([
-  '.gitignore','.githooks/pre-commit','LICENSE','README.md','PROJECT_HANDOFF.md','package.json','package-lock.json',
+  '.gitignore','.githooks/pre-commit','LICENSE','README.md','PROJECT_HANDOFF.md','SECURITY.md','CHANGELOG.md','CONTRIBUTING.md','package.json','package-lock.json',
+  '.github/workflows/ci.yml',
   'frontend/index.html','frontend/public/zongzi.png','frontend/src/main.jsx','frontend/src/core.jsx','frontend/src/styles.css',
   'integration/server.js','integration/data-root.js','integration/services.js','integration/ledger.js','integration/catalog.js','integration/files.js',
   'frontend/src/ledger.jsx','frontend/src/resources.jsx','test/development.test.js','scripts/Launcher.cs','scripts/build-launcher.ps1',
-  'scripts/package.ps1','scripts/zongzi.ico','scripts/audit-source.mjs','test/core.test.js','test/workbench.test.js',
+  'scripts/package.ps1','scripts/demo.mjs','scripts/zongzi.ico','scripts/audit-source.mjs','test/core.test.js','test/workbench.test.js',
   'integration/workflow.js','frontend/src/workflow.jsx','frontend/src/workflow-files.js','scripts/step-template.mjs','test/workflow.test.js',
   'integration/workspace.js','frontend/src/workspace.jsx','frontend/src/api-panel.jsx','frontend/src/date-field.jsx','test/workspace.test.js',
   'integration/backup.js','integration/plugin-host.js','integration/plugin-contract.js','integration/plugin-trust.json','integration/plugin-archive.js','integration/runs.js',
@@ -21,7 +22,7 @@ for(const name of ['frontend/src/overview.jsx','frontend/src/overview-data.js','
 for(const name of ['frontend/src/workspace-chat.jsx','frontend/src/icon.jsx'])allowed.add(name);
 for(const name of ["integration/clinical-policy.js","integration/proxy.js","integration/crf-intake.js","integration/crf-intake.py","integration/sop-forms.js","integration/form-layouts.json","integration/knowledge-batch.js","frontend/src/batch-library.jsx","frontend/src/crf-intake.jsx","frontend/src/clinical-safety.jsx","frontend/src/sop-forms.jsx","test/clinical.test.js","test/sop-forms.test.js"])allowed.add(name);
 for(const file of ["frontend/src/workflow-packs.jsx","frontend/src/model-picker.jsx","integration/workflow-presets.js","test/presets-models.test.js"])allowed.add(file);
-for(const name of ['integration/local-desks.js','frontend/src/local-desks.jsx','test/local-desks.test.js'])allowed.add(name);
+for(const name of ['integration/local-desks.js','frontend/src/local-desks.jsx','test/local-desks.test.js','test/public-ready.test.js'])allowed.add(name);
 for(const name of ['frontend/src/roster-prep.jsx','frontend/src/roster-match.js','frontend/src/roster-xlsx.js','test/roster-prep.test.js'])allowed.add(name);
 allowed.add('frontend/src/ui-feedback.jsx');
 for(const shot of ['01-overview.png','02-milestones.png','03-ai-guardrail.png','04-draft-review.png','05-knowledge-base.png','06-addons.png'])allowed.add('docs/screenshots/'+shot);

@@ -19,7 +19,7 @@ import {projectFileExcerpt} from './knowledge-adapters.js';
 import {fixedReviews} from './review.js';
 import {mcpBridge} from './mcp.js';
 import {componentCatalog} from './catalog.js';
-import {coreVersion} from './plugin-contract.js';
+import {appId,buildId,coreVersion} from './plugin-contract.js';
 import {projectWorkspace} from './workspace.js';
 import {localDesks} from './local-desks.js';
 import {backups} from './backup.js';
@@ -29,7 +29,7 @@ const appDir = fileURLToPath(new URL('..', import.meta.url));
 const media = {'.html':'text/html; charset=utf-8','.js':'application/javascript','.css':'text/css','.png':'image/png'};
 
 async function pickFolder() {
-  if (process.platform !== 'win32') throw Error('请在输入框中填写文件夹路径。');
+  if (process.platform !== 'win32') return {notice:'当前系统没有 Windows 文件夹选择器。请在输入框中填写完整路径。'};
   const script = [
     '[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)',
     'Add-Type -AssemblyName System.Windows.Forms',
@@ -66,7 +66,7 @@ export function createServer({software = appDir, settingsFile = path.join(proces
       if(pathname==='/mcp')return await mcp.handle(req,res,'http://'+host);
       if(req.method==='GET'&&pathname==='/api/mcp/state')return json(200,mcp.state());
       if(req.method==='GET'&&pathname==='/api/clinical/policy')return json(200,{policyVersion,checks:attestations});
-      if (req.method==='GET' && pathname==='/api/identity') return json(200,{app:'personal-dm-workbench',version:coreVersion,build:'20261209.1'});
+      if (req.method==='GET' && pathname==='/api/identity') return json(200,{app:appId,version:coreVersion,build:buildId});
       if (req.method==='GET' && pathname==='/api/state') return json(200,store.state());
       if (req.method==='GET' && pathname==='/api/backups') return json(200,backup.list());
       if(req.method==='GET'&&pathname==='/api/local-desks')return json(200,desks.list());
@@ -150,7 +150,11 @@ export function createServer({software = appDir, settingsFile = path.join(proces
           if(space[2]==='mark')return json(200,workspace.mark(space[1],input));
           if(space[2]==='review-context')return json(200,workspace.reviewContext(space[1],input));
         }
-        if (pathname==='/api/choose-folder') return json(200,{path:await chooseFolder()});
+        if (pathname==='/api/choose-folder') {
+          const picked=await chooseFolder();
+          if(picked&&typeof picked==='object')return json(200,{path:'',notice:String(picked.notice||'请在输入框中填写完整路径。')});
+          return json(200,{path:picked||''});
+        }
         if (pathname==='/api/root') return json(200,store.select(input.path,input.mode));
         if(pathname==='/api/backups/create')return json(201,backup.create());
         if(pathname==='/api/backups/restore')return json(201,backup.restore(input.id,input.target));

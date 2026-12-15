@@ -76,7 +76,7 @@ function readBytes(db,root,f,v){
   return bytes;
 }
 function launch(file){
-  if(process.platform!=='win32')throw Error('请下载该版本，在表格软件中编辑后提交新版。');
+  if(process.platform!=='win32')return Promise.resolve({notice:'当前系统不能直接打开本机 Office。工作副本已准备好，请下载后在表格软件中编辑，再回到这里确认新版。'});
   return new Promise((resolve,reject)=>{
     const child=spawn(path.join(process.env.SystemRoot||'C:\\Windows','explorer.exe'),[file],{windowsHide:true,stdio:'ignore',detached:true});
     child.once('error',()=>reject(Error('未能打开文件，请下载后在本机编辑。')));
@@ -191,7 +191,7 @@ export function projectWorkspace(store,{openWorkbook=launch}={}){
       }else if(!fs.existsSync(dest))throw Error('工作副本已移走，请从最新版本重新建立。');
       return dest;
     });
-    await openWorkbook(file);return {ok:true};
+    const opened=await openWorkbook(file);return opened?.notice?{ok:true,notice:opened.notice}:{ok:true};
   }
   function commit(id,input){
     return mutate(id,(db,root,created)=>{

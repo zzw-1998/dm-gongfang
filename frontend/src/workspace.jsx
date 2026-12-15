@@ -125,7 +125,7 @@ export function WorkspacePane({project,api,addons,formNode=''}){
   }
   async function edit(reset=false){
     if(reset&&!(await confirm({title:'重建工作副本',message:'用最新版重建工作副本？请先保留副本中需要的修改。',danger:true})))return;
-    act(async()=>{await api(base+'/edit',{fileId:file.id,base:latest.id,reset});report('已请求本机软件打开工作副本。保存后可在这里确认新版。');});
+    act(async()=>{const out=await api(base+'/edit',{fileId:file.id,base:latest.id,reset});report(out.notice||'已请求本机软件打开工作副本。保存后可在这里确认新版。');});
   }
   const deskTitle=side==='version'?'上传新版':actionTitles[side];
   return <aside className={'workspace-pane studio'+(side?' desk-open':'')} aria-label="项目工作区" id="project-workspace" tabIndex={-1} ref={pane}>

@@ -16,7 +16,10 @@ test('MCP 握手、能力发现、版本授权、越权拒绝与撤销；无插�
  const g=await api('mcp/access',{enabled:true,category:'synthetic',project:one,versions:[a.id],files:[],analysis:true});
  assert.equal((await rpc('initialize',{})).status,401);token=g.token;
  assert.equal((await rpc('initialize',{}, {origin:'https://different.invalid'})).status,403);
- assert.equal((await (await rpc('initialize',{})).json()).result.protocolVersion,'2025-11-25');
+ const hello=await (await rpc('initialize',{})).json();
+ assert.equal(hello.result.protocolVersion,'2025-11-25');
+ assert.equal(hello.result.serverInfo.name,'dm-gongfang');
+ assert.equal(hello.result.serverInfo.version,'0.4.0');
  assert.equal((await rpc('notifications/initialized',{}, {},true)).status,202);
  const list=(await (await rpc('tools/list',{})).json()).result.tools.map(t=>t.name);
  assert(list.includes('workspace.read_registered_artifact'));assert(!list.includes('ds.inspect'));assert(!list.some(n=>n.includes('write')));

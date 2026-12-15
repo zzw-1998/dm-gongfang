@@ -57,6 +57,7 @@ function checkDatabase(folder){
   const identity=JSON.parse(fs.readFileSync(locate(folder,marker),'utf8'));
   const db=new DatabaseSync(locate(folder,database),{readOnly:true});
   try{
+    // personal-dm matches workbench.json so backups of existing installs still restore.
     if(identity.format!=='personal-dm'||identity.schema_version!==1||db.prepare('PRAGMA quick_check').get().quick_check!=='ok'||
       db.prepare("SELECT value FROM integrated_meta WHERE key='root_id'").get()?.value!==identity.id||
       db.prepare("SELECT value FROM integrated_meta WHERE key='schema_version'").get()?.value!=='1')throw Error('备份数据库与数据根标识不匹配。');

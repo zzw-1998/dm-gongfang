@@ -13,10 +13,11 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" />
-  <img src="https://img.shields.io/badge/node-%3E%3D24.16-brightgreen.svg" alt="Node.js 24.16+" />
-  <img src="https://img.shields.io/badge/tests-65%20passing-success.svg" alt="65 Automated Tests" />
-  <img src="https://img.shields.io/badge/data-100%25%20local--first-teal.svg" alt="Local-First" />
+  <a href="https://github.com/zzw-1998/dm-gongfang/actions/workflows/ci.yml"><img src="https://github.com/zzw-1998/dm-gongfang/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+</p>
+
+<p align="center">
+  MIT License · Node.js 24.16+ · local-first · version 0.4.0 (build 20261215.1)
 </p>
 
 ---
@@ -37,8 +38,8 @@ Clinical Data Managers (DMs) routinely juggle multiple concurrent clinical studi
 
 | Layer | Responsibility | Data Boundary |
 | :--- | :--- | :--- |
-| **Software Layer** (this repo) | React UI (`frontend/`), zero-framework Node.js loopback server (`integration/`), Windows desktop launcher (`scripts/Launcher.cs`), and 65 synthetic automated tests (`test/`). | Contains **zero** study data, **zero** internal SOP templates, and **zero** credentials. |
-| **Local Data Layer** (user PC only) | SQLite database, versioned project files, local knowledge base originals, DPAPI-encrypted API keys, and verified offline backups (`%LOCALAPPDATA%/DMWorkbench/data`). | Never synced to cloud; strictly separated from the software folder. |
+| **Software Layer** (this repo) | React UI (`frontend/`), zero-framework Node.js loopback server (`integration/`), Windows desktop launcher (`scripts/Launcher.cs`), and synthetic automated tests (`test/`). | Contains **zero** study data, **zero** internal SOP templates, and **zero** credentials. |
+| **Local Data Layer** (user PC only) | SQLite database, versioned project files, local knowledge base originals, API keys, and verified offline backups. The folder name stays `DMWorkbench` so existing installs keep their data (`%LOCALAPPDATA%/DMWorkbench/data` on Windows). | Never synced to cloud; strictly separated from the software folder. On Windows, API keys are DPAPI blobs. Elsewhere they stay in process memory or come from `DM_GONGFANG_API_KEY`, and are not written to disk. |
 | **User Config & Add-ons** | Account-local Word form slot maps (`form-layouts.json`), local desktop launchers (`local-launchers.json`), and SHA-256 verified optional tool plugins (`optional/`). | Loaded locally with integrity verification; private templates remain strictly on the user's machine. |
 
 ### Key Features
@@ -51,7 +52,7 @@ Clinical Data Managers (DMs) routinely juggle multiple concurrent clinical studi
 3. **Deterministic OOXML Word Form Pre-Filling**
    - Matches user-supplied blank `.docx` templates by SHA-256 fingerprint, previews every exact change before writing, preserves original header tab alignment, inherited non-bold typography, and aligned checkboxes, while strictly leaving professional opinions and signatures manual.
 4. **Zero-Trace Outbound-Guarded AI Review & Local MCP**
-   - Works with any OpenAI Chat Completions–compatible endpoint (local Ollama or remote HTTPS with optional CONNECT proxy). API keys are encrypted per-Windows-user via DPAPI.
+   - Works with any OpenAI Chat Completions–compatible endpoint (local Ollama or remote HTTPS with optional CONNECT proxy). Cloud calls stay off until you save a connection. On Windows, API keys are encrypted for the current user with DPAPI. On other systems the key stays in process memory for this run, or is read from `DM_GONGFANG_API_KEY`; it is not written to the data directory.
    - Local preflight scanner checks red/yellow privacy zones (IDs, contact info, subject-level records, small-cell re-identification risks) and displays exact outbound snippets before human confirmation.
    - Responses stay ephemeral in an editable right-hand review draft; saving or clearing wipes the temporary chat session.
    - Includes a scoped, short-lived-token local **MCP** endpoint (`/mcp`, JSON-RPC `2025-11-25`) restricted to explicitly authorized file versions and indexed knowledge entries.
@@ -77,34 +78,56 @@ Clinical Data Managers (DMs) routinely juggle multiple concurrent clinical studi
 
 ### Quick Start (From Source)
 
-Requires **Node.js 24.16+** (uses built-in `node:sqlite` and `node:test`).
+Requires **Node.js 24.16+** (uses built-in `node:sqlite` and `node:test`). Two commands install dependencies and open a synthetic demo. `npm run demo` builds the UI when `dist/index.html` is missing, writes only under a new directory in the system temp folder, and listens on `http://127.0.0.1:3326`.
+
+```bash
+npm ci
+npm run demo
+```
 
 ```powershell
-# 1. Install dependencies
 npm.cmd ci
-
-# 2. Run the full automated test suite (65 synthetic tests)
-npm.cmd test
-
-# 3. Build the frontend bundle
-npm.cmd run build
+npm.cmd run demo
 ```
 
-#### Run in an Isolated Trial Environment (Recommended)
+Then open `http://127.0.0.1:3326`. Press `Ctrl+C` to stop. The demo studies are `ONC-SIM-2026` (肿瘤模拟项目) and `CARD-SIM-2026` (心内模拟队列): two active studies, one completed milestone out of eight, and 138 synthetic enrollments. Reminder dates are seven days after the day you start the demo. Cloud AI stays off. The six screenshots above are an earlier synthetic session of those same studies; the header date follows your clock.
 
-```powershell
-$dmTrial = Join-Path ([IO.Path]::GetTempPath()) ('dm-trial-' + [guid]::NewGuid())
-$env:APPDATA = Join-Path $dmTrial 'roaming'
-$env:LOCALAPPDATA = Join-Path $dmTrial 'local'
-Remove-Item Env:DM_WORKBENCH_DATA -ErrorAction SilentlyContinue
-$env:DM_WORKBENCH_PORT = '3326'
-npm.cmd start
+```bash
+npm test
+node scripts/audit-source.mjs
 ```
 
-Then open `http://127.0.0.1:3326` in your browser. Press `Ctrl+C` to stop.
+The automated suite lives in `test/`. One test launches a registered desktop program and runs only on Windows; other platforms skip it. CI runs `npm ci`, `npm run build`, `npm test`, and `node scripts/audit-source.mjs` on `ubuntu-latest` and `windows-latest`.
 
-- **Windows Native Launcher**: Run `scripts/build-launcher.ps1` (uses Windows .NET Framework `csc.exe`, zero external runtime dependencies) to compile `DM工坊.exe`, which launches a centered 16:9 Edge/Chrome app window on `127.0.0.1:3026`.
-- **Source Integrity Audit**: Run `node scripts/audit-source.mjs` to verify all tracked files against the repository allowlist and binary/secret checks.
+### Platform matrix
+
+Checked on Linux with Node.js 24.24.0 while preparing 0.4.0. macOS was not run. Windows DPAPI, `DM工坊.exe`, the native folder picker, and opening Office from the app were not exercised on a Windows desktop; the Windows CI job covers the automated commands only.
+
+| Capability | Linux (checked here) |
+| :--- | :--- |
+| `npm ci`, `npm test`, `npm run build`, `npm run demo` | Pass. The demo page and `/api/state` show the two synthetic studies. |
+| Remote API key | Saved and used in-process. The key is absent from the temp data files. `DM_GONGFANG_API_KEY` works the same way and is not copied into the database. |
+| Folder picker | Returns a notice to type the path. The dialog does not fail the request. |
+| Office working copy | The copy is created. The response tells you to download it, edit it, and confirm the new version. |
+| Registered desktop `.exe` and `scripts/Launcher.cs` | The server returns a notice instead of starting a Windows program. Use `npm run demo` or `npm start`. |
+
+On Windows, API keys still go through DPAPI for the current user. The launcher accepts both `"app":"dm-gongfang"` and the pre-0.4.0 id `"app":"personal-dm-workbench"`.
+
+### Names that stay
+
+The public id is **DM 工坊 / dm-gongfang**. These older strings stay because changing them would hide existing local data:
+
+- Directory `DMWorkbench` (settings, data, and the Edge app profile).
+- Workspace file marker `format: "personal-dm"` in `workbench.json` and backups.
+- Temporary job locks named `personal-dm-runs-v1` / `personal-dm-task/1`.
+- Default catalog repository `zzw-1998/dm-gongfang` (the public GitHub repo) and the MIT copyright line for that account.
+- Packaging edition `Personal` in `scripts/package.ps1` (core package vs. first-party bundles). The zip name is `dm-gongfang-<version>-windows-x64.zip`.
+
+`DM_COMPONENT_GITHUB_TOKEN` is optional. The public catalog never reads Git credentials. A 401/403/404 without that variable shows a Chinese notice, including when GitHub rate-limits with HTTP 403.
+
+### Extension desk
+
+An empty desk says the account has none registered and tells you to add `local-launchers.json` beside `settings.json` (`dm-local-desks-v1`). Desktop programs open on Windows only. Other systems can register a local Node service, or use **附加组件**.
 
 ---
 
@@ -127,7 +150,7 @@ Then open `http://127.0.0.1:3326` in your browser. Press `Ctrl+C` to stop.
 2. **项目里程碑与流程包**：支持通用四节点及三类内置 DM 流程预设（单纯随机化、完整数据管理、随机化 + 数据管理），支持 Excel/CSV 批量导入任务步骤、可重复多轮记录及自定义个人流程包。
 3. **项目文件工作区**：统一管理方案、已脱敏 CRF、数据字典、DS、ECS、审阅报告与签字附件副本，支持版本演进、SHA-256 指纹、差异对比、来源血缘追溯与本机 Office 副本编辑。
 4. **本机分类知识库与检索**：按 `SOP` / `DS` / `ECS` / `方案` / `标准` 等分类管理本机资料，基于 SQLite FTS5 建立可溯源全文索引，支持批量导入、版本冲突提示与原文定位。
-5. **受控 AI 对话、固定审阅与本机 MCP**：支持兼容 OpenAI Chat Completions 的本机或远程 HTTPS 接口（密钥经 Windows DPAPI 当前账户加密、远程连接支持可选代理），内置本机只读短时令牌 MCP 端点（`/mcp`）。
+5. **受控 AI 对话、固定审阅与本机 MCP**：支持兼容 OpenAI Chat Completions 的本机或远程 HTTPS 接口。云端调用默认关闭。Windows 上密钥经当前账户 DPAPI 加密；其他系统只放在本次进程内存，或从环境变量 `DM_GONGFANG_API_KEY` 读取，不写入数据目录。内置本机只读短时令牌 MCP 端点（`/mcp`）。
 6. **扩展台与离线预检**：支持按 SHA-256 登记本机桌面工具入口，并内置全离线浏览器端随访名单预检与标准名单导出工具。
 7. **本机校验备份与隔离恢复**：支持在「设置 → 备份与恢复」中生成含完整性校验的快照并恢复至独立空目录。
 
@@ -135,29 +158,19 @@ Then open `http://127.0.0.1:3326` in your browser. Press `Ctrl+C` to stop.
 
 环境要求：**Node.js 24.16 及以上**（直接使用内置 `node:sqlite` 与 `node:test`）。
 
+```bash
+npm ci
+npm run demo
+```
+
 ```powershell
-# 安装依赖
 npm.cmd ci
-
-# 运行全部 65 项全合成自动化测试
-npm.cmd test
-
-# 构建前端界面与任务步骤模板
-npm.cmd run build
+npm.cmd run demo
 ```
 
-推荐先在隔离的临时账户目录中试运行（不触碰日常数据目录）：
+`npm run demo` 会在缺少 `dist/index.html` 时先构建界面，再在系统临时目录里写入合成项目（`ONC-SIM-2026` / `CARD-SIM-2026`）并启动服务。它不会读写本机已有的 `DMWorkbench` 数据目录。浏览器打开 `http://127.0.0.1:3326`。`Ctrl+C` 停止。云端 AI 保持关闭。
 
-```powershell
-$dmTrial = Join-Path ([IO.Path]::GetTempPath()) ('dm-trial-' + [guid]::NewGuid())
-$env:APPDATA = Join-Path $dmTrial 'roaming'
-$env:LOCALAPPDATA = Join-Path $dmTrial 'local'
-Remove-Item Env:DM_WORKBENCH_DATA -ErrorAction SilentlyContinue
-$env:DM_WORKBENCH_PORT = '3326'
-npm.cmd start
-```
-
-启动后在浏览器打开 `http://127.0.0.1:3326` 即可体验。更多模块结构、环境变量与打包说明见 [架构与维护说明](PROJECT_HANDOFF.md)。
+数据目录名仍是 `DMWorkbench`，已有安装不用迁移。平台差异、保留的旧标识和扩展台登记方式见上方英文说明。自动化测试用 `npm test`（其中一项桌面启动测试只在 Windows 上运行）。更多模块与环境变量见 [架构与维护说明](PROJECT_HANDOFF.md)。安全报告见 [SECURITY.md](SECURITY.md)。
 
 ### 开源协议
 
