@@ -8,6 +8,7 @@ const runner=fileURLToPath(new URL('./plugin-runner.mjs',import.meta.url));
 const pattern=/^[a-f0-9-]{36}$/i;
 const inside=(root,p)=>{const rel=path.relative(root,p);return rel===''||!path.isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+path.sep);};
 function alive(pid){try{process.kill(pid,0);return true;}catch(e){return e.code!=='ESRCH';}}
+// Temp lock directory and owner format stay as-is so in-flight jobs from older builds can still be reaped. Not a public name.
 export function jobIsolation(parent=path.join(os.tmpdir(),'personal-dm-runs-v1')){
   fs.mkdirSync(parent,{recursive:true});
   if(fs.lstatSync(parent).isSymbolicLink())throw Error('临时任务根不可为链接。');

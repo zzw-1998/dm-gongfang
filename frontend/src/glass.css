@@ -253,7 +253,8 @@ progress{appearance:none;width:100%;margin-top:8px}progress::-webkit-progress-ba
 .quiet-empty,.dashboard-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:8px;margin:auto;padding:32px 16px;color:var(--muted)}
 .quiet-mark{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--tint);color:var(--accent);border:1px solid var(--line)}
 .quiet-empty p{font-size:14px;font-weight:650;color:var(--ink)}
-.quiet-empty small{font-size:12.5px;max-width:28em;line-height:1.5}
+.quiet-empty small{font-size:12.5px;max-width:36em;line-height:1.55}
+.quiet-empty small a{color:var(--accent);text-decoration:underline}
 
 /* Workspace islands */
 .shell .project-frame.with-workspace{grid-template-columns:minmax(0,1fr);gap:16px}

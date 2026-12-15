@@ -2,7 +2,7 @@ import {randomBytes,timingSafeEqual,randomUUID,createHash} from 'node:crypto';
 import {Readable} from 'node:stream';
 import {extractKnowledge} from './knowledge-adapters.js';
 import {inspectSource,inspectText,riskSignals} from './clinical-policy.js';
-import {coreVersion} from './plugin-contract.js';
+import {appId,coreVersion} from './plugin-contract.js';
 
 const protocol='2025-11-25';
 const specs={
@@ -79,7 +79,7 @@ export function mcpBridge(store,ws,kb,catalog,library){
     if(rpc.method==='notifications/initialized'&&id===undefined)return send(202);
     if(typeof id!=='string'&&!Number.isSafeInteger(id))return err(-32600,'请求标识无效');
     let value;
-    if(rpc.method==='initialize')value={protocolVersion:protocol,capabilities:{tools:{listChanged:false}},serverInfo:{name:'personal-dm-workbench',version:coreVersion}};
+    if(rpc.method==='initialize')value={protocolVersion:protocol,capabilities:{tools:{listChanged:false}},serverInfo:{name:appId,version:coreVersion}};
     else if(req.headers['mcp-protocol-version']!==protocol)return send(400,{error:'协议版本不匹配'});
     else if(rpc.method==='ping')value={};
     else if(rpc.method==='tools/list')value={tools:available(g)};

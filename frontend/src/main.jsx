@@ -38,13 +38,13 @@ function Editor({mode,state,onSave,onClose}){
   const [preset,setPreset]=useState({});
   const dialog=useRef(null),field=useRef(null),isProject=mode==='project';
   const [code,setCode]=useState(''),[short,setShort]=useState('');
-  const [value,setValue]=useState(isProject?'':state.status==='unavailable'?state.root:''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+  const [value,setValue]=useState(isProject?'':state.status==='unavailable'?state.root:''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
   useEffect(()=>{dialog.current.showModal();field.current.focus();},[]);
   function dismiss(){dialog.current.close();onClose();}
   const title=isProject?'新建项目':'关联已有数据';
   async function browse(){
-    setError('');setBusy(true);
-    try{const result=await api('choose-folder',{});if(result.path)setValue(result.path);}catch(e){setError(e.message);}finally{setBusy(false);}
+    setError('');setNotice('');setBusy(true);
+    try{const result=await api('choose-folder',{});if(result.path)setValue(result.path);if(result.notice)setNotice(result.notice);}catch(e){setError(e.message);}finally{setBusy(false);}
   }
   async function save(e){
     e.preventDefault();if(!value.trim())return;
@@ -57,6 +57,7 @@ function Editor({mode,state,onSave,onClose}){
       {isProject&&<div className="form-grid"><label>项目编号<input ref={field} required maxLength={64} value={code} onChange={e=>setCode(e.target.value)}/></label><label>项目简称<input required maxLength={100} value={short} onChange={e=>setShort(e.target.value)}/></label></div>}
       <label htmlFor="input">{isProject?'项目名称':'已有个人版数据目录'}</label><div className="field-row"><input id="input" ref={isProject?undefined:field} required maxLength={isProject?100:1024} value={value} onChange={e=>setValue(e.target.value)} placeholder={isProject?undefined:'选择文件夹或粘贴完整路径'}/>{!isProject&&<Action kind="secondary" onClick={browse} disabled={busy}>浏览…</Action>}</div>
       {isProject&&<PresetFields api={api} value={preset} onChange={setPreset}/>}
+      {notice&&<p className="hint" role="status">{notice}</p>}
       {error&&<p role="alert" className="error">{error}</p>}
       <div className="dialog-actions"><Action kind="secondary" onClick={dismiss} disabled={busy}>取消</Action><Action type="submit" disabled={busy||!value.trim()||isProject&&(!code.trim()||!short.trim()||preset.preset&&!preset.selected?.length)}>{busy?'处理中…':isProject?'创建项目':'关联数据'}</Action></div>
     </form>

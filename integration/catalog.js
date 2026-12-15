@@ -13,16 +13,20 @@ import {jobIsolation,runIsolated} from './job-isolation.js';
 
 const repo='https://api.github.com/repos/'+(process.env.DM_COMPONENT_REPO||'zzw-1998/dm-gongfang');
 const exec=promisify(execFile);
+// Public catalog reads stay anonymous. A token is used only when DM_COMPONENT_GITHUB_TOKEN
+// is set. GitHub rate limits also return HTTP 403, so a missing token must not consult git.
+function componentToken(){
+  const token=process.env.DM_COMPONENT_GITHUB_TOKEN;
+  return typeof token==='string'?token.trim():'';
+}
 async function githubKey(){
-  if(process.env.DM_COMPONENT_GITHUB_TOKEN)return process.env.DM_COMPONENT_GITHUB_TOKEN;
-  // GCM reads the fixed GitHub credential from stdin without opening sign-in windows.
-  const {spawn}=await import('node:child_process');
-  return new Promise(resolve=>{
-    const child=spawn('git',['-c','credential.interactive=never','credential','fill'],{windowsHide:true,timeout:6000,env:{...process.env,GCM_INTERACTIVE:'never',GIT_TERMINAL_PROMPT:'0'},stdio:['pipe','pipe','ignore']});
-    let reply='';child.stdout.on('data',b=>reply+=b);child.stdin.on('error',()=>{});
-    child.on('error',()=>resolve(''));child.on('close',()=>resolve(/^password=(.+)$/m.exec(reply)?.[1].trim()||''));
-    child.stdin.end('protocol=https\nhost=github.com\n\n');
-  });
+  return componentToken();
+}
+function catalogDenied(status){
+  const tail='本程序不会读取本机 Git 凭据。如需以令牌访问，请自行设置环境变量 DM_COMPONENT_GITHUB_TOKEN。';
+  if(status===403)return Error('公开组件目录暂时无法读取（HTTP 403）。这通常是 GitHub 接口限流。'+tail);
+  if(status===401)return Error('公开组件目录拒绝了未认证访问（HTTP 401）。'+tail);
+  return Error('找不到组件发布目录（HTTP 404）。请核对 DM_COMPONENT_REPO 是否指向公开仓库。'+tail);
 }
 export function componentCatalog(store,software,{fetcher=fetch,getKey=githubKey,workspace,plugins,tempRoot}={}){
   const host=pluginHost(store,software,plugins);
@@ -38,7 +42,9 @@ export function componentCatalog(store,software,{fetcher=fetch,getKey=githubKey,
     const request=()=>fetcher(url,{headers,signal:AbortSignal.timeout(30000)});
     let response=await request();
     if([401,403,404].includes(response.status)){
-      const key=await getKey();if(key){headers.Authorization='Bearer '+key;response=await request();}
+      const key=await getKey();
+      if(!key)throw catalogDenied(response.status);
+      headers.Authorization='Bearer '+key;response=await request();
     }
     if(!response.ok)throw Error('无法读取组件发布目录（HTTP '+response.status+'），请核对网络及仓库访问权限。');
     return response;

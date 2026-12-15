@@ -1,6 +1,6 @@
 # DM 工坊（DM Gongfang）· 架构与维护说明
 
-本文档面向开发者与维护者，说明 **DM 工坊（V0.3.5）** 的软件层与数据层边界、模块入口、隔离试运行与打包审计方法。使用介绍见 [README.md](README.md)。
+本文档面向开发者与维护者，说明 **DM 工坊（dm-gongfang，V0.4.0，build 20261215.1）** 的软件层与数据层边界、模块入口、隔离试运行与打包审计方法。使用介绍见 [README.md](README.md)。
 
 ---
 
@@ -10,10 +10,11 @@
   - `frontend/`：React + Vite 透明毛玻璃双主题桌面界面（薄荷青 / 雾蓝）。
   - `integration/`：纯 Node.js 原生 HTTP 回环服务、SQLite 存储（`node:sqlite`）、临床隐私出站预检、OOXML Word 表单引擎、知识库 FTS5 索引、MCP 端点与插件宿主。
   - `scripts/`：Windows .NET 桌面启动器（`Launcher.cs`）、打包脚本、源码与发行包审计脚本。
-  - `test/`：65 项纯合成数据自动化回归测试（`node --test`）。
+  - `test/`：纯合成数据自动化回归测试（`node --test`）。其中一项已登记桌面入口测试只在 Windows 上运行。
 - **本机数据层（严禁进入代码仓库）**：
-  - 默认设置目录：`%APPDATA%/DMWorkbench/`（保存 `settings.json`、`form-layouts.json`、`local-launchers.json`）。
-  - 默认数据根目录：`%LOCALAPPDATA%/DMWorkbench/data`（保存项目数据库 `db/integrated.sqlite`、版本化项目文件、知识库原件、Windows DPAPI 加密连接凭据与校验备份）。
+  - 目录名保持 `DMWorkbench`，避免已有安装丢失数据。
+  - 默认设置目录：`%APPDATA%/DMWorkbench/`（保存 `settings.json`、`form-layouts.json`、`local-launchers.json`）。未设置 `APPDATA` 时落在用户主目录下的 `DMWorkbench/`。
+  - 默认数据根目录：`%LOCALAPPDATA%/DMWorkbench/data`（保存项目数据库 `db/integrated.sqlite`、版本化项目文件、知识库原件与校验备份）。Windows 上的 API 密钥以当前账户 DPAPI 密文存放。其他系统不把密钥写入该目录：本次进程内存，或环境变量 `DM_GONGFANG_API_KEY`。
   - 可通过环境变量 `DM_WORKBENCH_DATA` 覆盖数据目录，通过 `DM_WORKBENCH_PORT` 指定回环端口（默认 `3026`）。
 - **受控附件与可选组件**：
   - Word 节点附件定位规则由使用者保存在本机 `%APPDATA%/DMWorkbench/form-layouts.json`，空白模板按 SHA-256 指纹匹配，正文意见与签署日期保留人工办理。
@@ -41,36 +42,30 @@
 
 基线环境：**Node.js 24.16+**，桌面启动器编译依赖 Windows 自带 `.NET Framework 4` `csc.exe`。
 
-```powershell
-npm.cmd ci
-npm.cmd test
-npm.cmd run build
+```bash
+npm ci
+npm test
+npm run build
+npm run demo
 ```
 
-在临时隔离目录中试运行（不读取也不改写本机默认用户目录）：
-
-```powershell
-$dmTrial = Join-Path ([IO.Path]::GetTempPath()) ('dm-trial-' + [guid]::NewGuid())
-$env:APPDATA = Join-Path $dmTrial 'roaming'
-$env:LOCALAPPDATA = Join-Path $dmTrial 'local'
-Remove-Item Env:DM_WORKBENCH_DATA -ErrorAction SilentlyContinue
-$env:DM_WORKBENCH_PORT = '3326'
-npm.cmd start
-```
+`npm run demo` 自己创建临时数据目录并启动 `http://127.0.0.1:3326`，不会改写本机 `DMWorkbench`。需要手动指定隔离目录时，把 `APPDATA`、`LOCALAPPDATA` 指到临时文件夹并去掉 `DM_WORKBENCH_DATA`，再执行 `npm start`。
 
 ### 常用环境变量
 
 - `DM_WORKBENCH_PORT`：指定回环监听端口（默认 `3026`）。
 - `DM_WORKBENCH_DATA`：覆盖数据根目录路径。
 - `DM_WORKBENCH_NODE`：显式指定桌面启动器调用的 `node.exe`。
-- `DM_COMPONENT_REPO`：覆盖在线组件发布目录仓库（默认 `zzw-1998/dm-gongfang`）。
-- `DM_COMPONENT_GITHUB_TOKEN`：访问私有组件仓库时的只读令牌（公开仓库无需设置）。
+- `DM_COMPONENT_REPO`：覆盖在线组件发布目录（默认是公开仓库 `zzw-1998/dm-gongfang`）。
+- `DM_COMPONENT_GITHUB_TOKEN`：可选。只有设置了它，刷新公开目录才会带 Bearer 令牌。未设置时不会读取本机 Git 凭据；HTTP 403（含 GitHub 限流）会返回中文说明。
+- `DM_GONGFANG_API_KEY`：非 Windows 上为远程模型连接提供密钥。进程只在调用时读取，不写入数据目录。Windows 仍使用 DPAPI，不读取这个变量代替 DPAPI。
+- `DM_GONGFANG_DEMO_PORT`：`npm run demo` 的端口（默认同 `DM_WORKBENCH_PORT`，都未设置时为 `3326`）。
 - `CRF_PYTHON` / `CRF_RSCRIPT` / `CDISC_CORE_BIN`：按需指定可选扩展运行时。
 
 ---
 
 ## 4. 构建启动器、源码审计与维护约定
 
-- **编译桌面启动器**：运行 `scripts/build-launcher.ps1 -Output <输出路径>` 编译 `DM工坊.exe`，可在隔离目录中用 `DM工坊.exe --check` 验证启动与 `/api/identity` 身份回执。
+- **编译桌面启动器**（仅 Windows）：运行 `scripts/build-launcher.ps1 -Output <输出路径>` 编译 `DM工坊.exe`，可在隔离目录中用 `DM工坊.exe --check` 验证启动与 `/api/identity` 身份回执。校验同时接受 `dm-gongfang` 与 0.4.0 之前的 `personal-dm-workbench`。非 Windows 请使用 `npm start` 或 `npm run demo`。
 - **源码白名单与防泄密审计**：运行 `node scripts/audit-source.mjs` 检查所有纳入版本库的文件均在白名单内、无非法二进制、无本机用户路径或密钥片段。新增源码或文档静态资源时，需同步更新 `scripts/audit-source.mjs` 白名单。
 - **测试原则**：所有新增测试一律采用纯合成虚拟数据，严禁将真实研究项目、受试者记录、内部 SOP 模板或本地路径写入源码与测试。

@@ -20,7 +20,9 @@ internal static class Launcher {
             using (var reader = new StreamReader(response.GetResponseStream())) {
                 var identity = reader.ReadToEnd();
                 string version = Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
-                return identity.Contains("\"app\":\"personal-dm-workbench\"") && identity.Contains("\"version\":\"" + version + "\"");
+                // 0.4.0 reports dm-gongfang. Older installs still report personal-dm-workbench.
+                bool known = identity.Contains("\"app\":\"dm-gongfang\"") || identity.Contains("\"app\":\"personal-dm-workbench\"");
+                return known && identity.Contains("\"version\":\"" + version + "\"");
             }
         } catch (WebException) { return false; }
     }
