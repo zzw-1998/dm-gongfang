@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {once} from 'node:events';
+import {fileURLToPath} from 'node:url';
 import {zipSync,strToU8} from 'fflate';
 import {createHash} from 'node:crypto';
 import {createServer} from '../integration/server.js';
@@ -13,7 +14,7 @@ import {localDesks} from '../integration/local-desks.js';
 import {appId,buildId,coreVersion,legacyAppId} from '../integration/plugin-contract.js';
 import {assertDemoIsolated,createDemoLayout,demoDate,loadDemo} from '../scripts/demo.mjs';
 
-const root=path.resolve(new URL('..',import.meta.url).pathname);
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 function sandbox(t){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'dm-ready-'));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
@@ -54,7 +55,7 @@ test('身份接口与数据目录名',async t=>{
   assert.deepEqual(identity,{app:'dm-gongfang',version:'0.4.0',build:'20261215.1'});
   const state=await (await fetch(origin+'/api/state')).json();
   assert.equal(state.status,'ready');
-  assert.equal(fs.realpathSync(state.root),fs.realpathSync(options.defaultRoot));
+  assert.equal(fs.realpathSync.native(state.root),fs.realpathSync.native(options.defaultRoot));
 });
 test('公开目录在限流时不调用 git，令牌仅来自环境变量',async t=>{
   const {options}=sandbox(t);
@@ -163,7 +164,7 @@ test('演示数据是合成项目，并且只写在临时目录',t=>{
   const software=path.join(layout.root,'app');fs.mkdirSync(software);
   const state=loadDemo(software,layout);
   const store=createStore({software,settingsFile:path.join(layout.roaming,'DMWorkbench','settings.json'),defaultRoot:layout.data,override:layout.data});
-  assert.equal(fs.realpathSync(state.root),fs.realpathSync(layout.data));
+  assert.equal(fs.realpathSync.native(state.root),fs.realpathSync.native(layout.data));
   const byCode=Object.fromEntries(state.projects.map(project=>[project.code,project]));
   assert.equal(byCode['ONC-SIM-2026'].short_name,'肿瘤模拟项目');
   assert.equal(byCode['CARD-SIM-2026'].short_name,'心内模拟队列');

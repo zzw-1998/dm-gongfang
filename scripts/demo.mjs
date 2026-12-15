@@ -14,12 +14,13 @@ export function demoDate(offset=0){
   day.setDate(day.getDate()+offset);
   return day.toLocaleDateString('sv-SE');
 }
+function canonical(dir){return fs.realpathSync.native(dir);}
 export function assertDemoIsolated(root){
-  const resolved=fs.realpathSync(root),tmp=fs.realpathSync(os.tmpdir()),sep=path.sep;
+  const resolved=canonical(root),tmp=canonical(os.tmpdir()),sep=path.sep;
   if(resolved!==tmp&&!resolved.startsWith(tmp+sep))throw Error('演示目录必须位于系统临时目录内。');
   for(const dir of [path.join(os.homedir(),'DMWorkbench'),process.env.APPDATA&&path.join(process.env.APPDATA,'DMWorkbench'),process.env.LOCALAPPDATA&&path.join(process.env.LOCALAPPDATA,'DMWorkbench')].filter(Boolean)){
     if(!fs.existsSync(dir))continue;
-    let real;try{real=fs.realpathSync(dir);}catch{continue;}
+    let real;try{real=canonical(dir);}catch{continue;}
     if(resolved===real||resolved.startsWith(real+sep)||real.startsWith(resolved+sep))throw Error('演示不能使用日常 DMWorkbench 数据目录。');
   }
 }
@@ -62,7 +63,7 @@ export function loadDemo(software,layout){
   const store=createStore({software,settingsFile:path.join(layout.roaming,'DMWorkbench','settings.json'),defaultRoot:layout.data,override:layout.data});
   if(store.state().status!=='ready')store.select(layout.data,'create');
   const state=seedDemo(store);
-  if(fs.realpathSync(state.root)!==fs.realpathSync(layout.data))throw Error('演示写入了意外的数据目录。');
+  if(canonical(state.root)!==canonical(layout.data))throw Error('演示写入了意外的数据目录。');
   return state;
 }
 export function seedDemo(store){
