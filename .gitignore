@@ -129,3 +129,6 @@
 !/test/local-desks.test.js
 !/test/presets-models.test.js
 !/test/public-ready.test.js
+!/integration/qc.js
+!/frontend/src/qc.jsx
+!/test/qc.test.js

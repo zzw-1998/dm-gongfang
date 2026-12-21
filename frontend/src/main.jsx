@@ -20,7 +20,7 @@ const nav={overview:['home','概览'],projects:['folder','我的项目'],library
 const addonSections=[['tools','本机工具'],['packs','任务流程包'],['plugins','插件管理'],['remote','已发布组件'],['other','其他组件']];
 const pageFromHash=()=>{
   const hash=location.hash.slice(1);
-  return Object.hasOwn(nav,hash)||/^projects\/[a-z0-9-]+\/(?:workspace(?:\/[a-z0-9-]+)?|finance|enrollment|milestones(?:\/[a-z0-9-]+)?)$/i.test(hash)||/^(projects|assistant|library)\/[a-z0-9-]+$/i.test(hash)||/^tools\/[a-z0-9-]+(?:\/[a-z0-9-]+)?$/i.test(hash)||/^addons(?:\/(?:tools|packs|plugins|remote|other))?$/.test(hash)?hash:'overview';
+  return Object.hasOwn(nav,hash)||/^projects\/[a-z0-9-]+\/(?:workspace(?:\/[a-z0-9-]+)?|finance|enrollment|qc|milestones(?:\/[a-z0-9-]+)?)$/i.test(hash)||/^(projects|assistant|library)\/[a-z0-9-]+$/i.test(hash)||/^tools\/[a-z0-9-]+(?:\/[a-z0-9-]+)?$/i.test(hash)||/^addons(?:\/(?:tools|packs|plugins|remote|other))?$/.test(hash)?hash:'overview';
 };
 function AddonsNav({section}){
   return <div className="project-branches" role="group" aria-label="附加组件">{addonSections.map(([slug,label])=><a key={slug} href={'#addons/'+slug} aria-current={section===slug?'page':undefined}>{label}</a>)}</div>;

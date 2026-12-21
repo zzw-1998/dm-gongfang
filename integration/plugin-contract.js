@@ -7,7 +7,7 @@ export const apiVersion=1;
 export const coreVersion=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
 export const appId='dm-gongfang';
 export const legacyAppId='personal-dm-workbench';
-export const buildId='20261215.1';
+export const buildId='20261221.1';
 const ident=/^[a-z][a-z0-9-]{0,62}$/;
 const capability=/^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/;
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');

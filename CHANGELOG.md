@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.1 — 2026-12-21
+
+Build `20261221.1`. Focuses on offline multi-round CRF/deliverable QC tracking and usable in-memory outbound guardrails for fixed AI reviews.
+
+- **Project QC Zone (`质控区`)**: New per-project offline QC tracker supporting multiple review topics (`CRF` / `DS` / `ECS` / `DMP` / `锁库包` / `其他`), multi-round rollover (`R1`, `R2`, … with optional links to workspace file versions), collapsible slice assignment table, inline status pills (`待处理` / `已修改` / `待外部确认` / `已处理` / `不采纳`), and batch status updates.
+- **In-memory `.docx` comment & batch text import**: Extract Word comments (`word/comments.xml`, threaded replies in `commentsExtended.xml`, anchored excerpts and heading hints) strictly in memory without writing to disk or workspace, with duplicate fingerprint detection; also supports batch pasted text splitting and manual entry. QC data stays local in SQLite and is never auto-sent to AI or MCP.
+- **Lightweight Fixed AI Review Guardrails (`准备专业审阅`)**: Extracts visible static text in memory (skipping `customXml`, author metadata, comments, deleted revisions, hidden text, fields, and images) without altering original workspace files; keeps hard-red PII/subject-record blocks while moving shell-metadata and connection notices to explicit one-click review confirmations; adds optional in-memory project/alias placeholder masking, expanded snippet range (`start` / `limit`, up to 120 items / 32,000 chars), fenced ```` ```json ```` reply parsing, and optional save metadata.
+
 ## 0.4.0 — 2026-12-15
 
 Public identity is **DM 工坊 / dm-gongfang**. Build `20261215.1`. No Git tag or GitHub Release is part of this change.

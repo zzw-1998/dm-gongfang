@@ -113,3 +113,8 @@ export function inspectSource(file){
   if(/\.(xlsx|docx|csv|tsv)$/i.test(name))try{for(const rows of clinicalTables(file))for(const issue of tableIssues(rows))reason(issue);}catch{reason('表格或正文未能完整复扫');}
   return [...pristine];
 }
+export const hardRedLabels=new Set(['身份或联系方式','个体记录','个案或未公开研究资料','个体实测或行级取值','个案或组学结果']);
+export const hardSourceLabels=new Set(['表单中已填写的个体标识','含受试者记录的明细行','已填写的个体字段值']);
+export const shellSourcePrefixes=['存在待清理或无法复扫的部件','隐藏、修订、域、定义名称或外部引用','作者或最后修改人属性','公式含外部文件或路径'];
+export function hardRedIssues(value){return inspectText(value).filter(label=>hardRedLabels.has(label));}
+export function isShellSourceIssue(issue){return shellSourcePrefixes.some(p=>String(issue||'').startsWith(p));}

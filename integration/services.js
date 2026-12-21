@@ -70,12 +70,14 @@ export function coreServices(store,{apiFetch=fetch,crypt=protect,proxyFetch=tunn
   function assess(input,profile,content,context={}){
     const channel=digest([store.activeRoot(),profile.base,context.project||'ordinary']);
     const flags=signals.get(channel)||[];
-    const issues=policyIssues({content,safety:input.safety,prior:flags,projectMaterial:context.projectMaterial,advisory:context.workspaceChat===true,
+    const relaxed=context.workspaceChat===true||context.reviewMode===true;
+    const target=context.reviewMode===true&&typeof context.scanText==='string'?context.scanText:content;
+    const issues=policyIssues({content:target,safety:input.safety,prior:flags,projectMaterial:context.projectMaterial,advisory:relaxed,
       cloudAllowed:local(new URL(profile.base))||!!(profile.allowProjectCloud&&profile.region)});
     if(input.safety?.kind==='yellow'){
       const projects=store.state().projects.filter(p=>!context.project||p.id===context.project);
-      if(projects.some(p=>[p.code,p.short_name,p.name].some(v=>typeof v==='string'&&v.trim().length>=3&&content.includes(v.trim()))))issues.push('发送片段出现本机登记的项目标识。');
-      if(projects.some(p=>store.records('clinical.aliases.'+p.id).some(dict=>dict.project===p.id&&dict.entries.some(r=>content.includes(r.term)))))issues.push('发送片段仍含项目词典中的原词。');
+      if(projects.some(p=>[p.code,p.short_name,p.name].some(v=>typeof v==='string'&&v.trim().length>=3&&target.includes(v.trim()))))issues.push('发送片段出现本机登记的项目标识。');
+      if(projects.some(p=>store.records('clinical.aliases.'+p.id).some(dict=>dict.project===p.id&&dict.entries.some(r=>target.includes(r.term)))))issues.push('发送片段仍含项目词典中的原词。');
     }
     return {issues,channel,stamp:digest([policyVersion,channel,safeProfile(profile),input.model,input.safety,content,flags])};
   }
@@ -127,12 +129,14 @@ export function coreServices(store,{apiFetch=fetch,crypt=protect,proxyFetch=tunn
   async function request(profile,input,models,context,draftKey){
     const headers={'Content-Type':'application/json'};
     let disclosure;
-    const options={headers,redirect:'error',signal:AbortSignal.timeout(models?15000:90000)};
+    const options={headers,redirect:'error',signal:AbortSignal.timeout(models?15000:context?.reviewMode?120000:90000)};
     if(!models) {
       if(input.confirm!==true) throw Error('请确认将这段文字发往所选服务。');
-      const model=textField(input.model||profile.model,200,'模型'),prompt=textField(input.prompt,12000,'发送内容');
+      const maxPrompt=Number.isInteger(context?.maxPrompt)&&context.maxPrompt>=12000&&context.maxPrompt<=64000?context.maxPrompt:12000;
+      const model=textField(input.model||profile.model,200,'模型'),prompt=textField(input.prompt,maxPrompt,'发送内容');
       const result=assess(input,profile,prompt,context||{});
-      const outstanding=result.issues.filter(issue=>!context?.workspaceChat||!context.reviewedWarnings?.includes(issue));
+      const relaxed=context?.workspaceChat===true||context?.reviewMode===true;
+      const outstanding=result.issues.filter(issue=>!relaxed||!context.reviewedWarnings?.includes(issue));
       if(outstanding.length)throw Error('发送已拦截 · '+outstanding.join(' / '));
       if(!context){const saved=previews.get(input.token);if(!saved||saved.until<Date.now()||saved.stamp!==result.stamp)throw Error('请重新预检发送内容。');previews.delete(input.token);}
       const messages=[{role:'system',content:systemPrompt}];
@@ -149,7 +153,14 @@ export function coreServices(store,{apiFetch=fetch,crypt=protect,proxyFetch=tunn
     const proxy=local(new URL(profile.base))?'':profile.proxy;
     const ollama=models&&local(parsed)&&parsed.port==='11434'&&parsed.pathname==='/v1';
     const url=ollama?parsed.origin+'/api/tags':endpoint+(models?(claude?'/models?limit=1000':'/models'):'/chat/completions');
-    if(disclosure&&!context?.workspaceChat&&input.safety.kind==='yellow')store.updateRecord('ai.clearance.'+randomUUID(),()=>({policy:policyVersion,connection:profile.id,model:input.model||profile.model,project:context?.project||'',at:new Date().toISOString(),category:'yellow',permit:input.safety.permit,proof:input.safety.proof,preparer:input.safety.preparer,reviewer:input.safety.reviewer,packetDigest:digest(input.prompt)}));
+    if(disclosure&&!context?.workspaceChat&&input.safety.kind==='yellow'){
+      const refs=['permit','proof','preparer','reviewer'];
+      const present=refs.some(k=>typeof input.safety[k]==='string'&&input.safety[k].trim());
+      if(!context?.reviewMode||present){
+        const value=k=>context?.reviewMode?(typeof input.safety[k]==='string'?input.safety[k]:''):input.safety[k];
+        store.updateRecord('ai.clearance.'+randomUUID(),()=>({policy:policyVersion,connection:profile.id,model:input.model||profile.model,project:context?.project||'',at:new Date().toISOString(),category:'yellow',permit:value('permit'),proof:value('proof'),preparer:value('preparer'),reviewer:value('reviewer'),packetDigest:digest(input.prompt)}));
+      }
+    }
     if(disclosure)signals.set(disclosure.channel,[...new Set([...(signals.get(disclosure.channel)||[]),...disclosure.flags])]);
     let response;
     try {response=proxy?await proxyFetch(url,options,proxy):await apiFetch(url,options);}

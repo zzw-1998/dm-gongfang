@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  MIT License · Node.js 24.16+ · local-first · version 0.4.0 (build 20261215.1)
+  MIT License · Node.js 24.16+ · local-first · version 0.4.1 (build 20261221.1)
 </p>
 
 ---
@@ -47,16 +47,18 @@ Clinical Data Managers (DMs) routinely juggle multiple concurrent clinical studi
 1. **Multi-Project Overview & Structured DM Workflows**
    - Unified dashboard for active studies, milestone completion, center-level enrollment totals, contract/invoice schedules, and upcoming due reminders.
    - Built-in workflow presets (Randomization, Full DM, Combined) plus importable/exportable custom workflow packs, sub-checklists, and repeatable multi-round task histories.
-2. **Project File Workspace with Version Lineage**
+2. **Project QC Zone (`质控区`) & Multi-Round Tracking**
+   - Offline per-project QC tracker for CRFs and other deliverables with sequential `QC-001` IDs, multi-round open-item rollover, lightweight slice assignments, inline & batch status pills, batch pasted text parsing, and in-memory `.docx` comment extraction (threaded replies + duplicate detection without touching original files or sending to AI).
+3. **Project File Workspace with Version Lineage**
    - Versioned storage for de-identified CRFs, dictionaries, DS, ECS, protocols, and review outputs with SHA-256 fingerprints, state transitions, value diffing, local Office working copies, and artifact input lineage.
-3. **Deterministic OOXML Word Form Pre-Filling**
+4. **Deterministic OOXML Word Form Pre-Filling**
    - Matches user-supplied blank `.docx` templates by SHA-256 fingerprint, previews every exact change before writing, preserves original header tab alignment, inherited non-bold typography, and aligned checkboxes, while strictly leaving professional opinions and signatures manual.
-4. **Zero-Trace Outbound-Guarded AI Review & Local MCP**
+5. **Zero-Trace Outbound-Guarded AI Review & Local MCP**
    - Works with any OpenAI Chat Completions–compatible endpoint (local Ollama or remote HTTPS with optional CONNECT proxy). Cloud calls stay off until you save a connection. On Windows, API keys are encrypted for the current user with DPAPI. On other systems the key stays in process memory for this run, or is read from `DM_GONGFANG_API_KEY`; it is not written to the data directory.
-   - Local preflight scanner checks red/yellow privacy zones (IDs, contact info, subject-level records, small-cell re-identification risks) and displays exact outbound snippets before human confirmation.
+   - Local preflight scanner strips unsent Office shell metadata in memory (never modifying original files), supports one-click in-memory project/alias placeholder masking, hard-blocks high-risk PII/subject records while requiring explicit human confirmation for advisory warnings, and supports configurable snippet ranges and fenced JSON replies.
    - Responses stay ephemeral in an editable right-hand review draft; saving or clearing wipes the temporary chat session.
    - Includes a scoped, short-lived-token local **MCP** endpoint (`/mcp`, JSON-RPC `2025-11-25`) restricted to explicitly authorized file versions and indexed knowledge entries.
-5. **Categorized Local Knowledge Base & Modular Add-On Host**
+6. **Categorized Local Knowledge Base & Modular Add-On Host**
    - Local SQLite FTS5 full-text search across categorized references (`SOP`, `DS`, `ECS`, `Protocol`, `Standards`) with immutable source locators and conflict indicators.
    - Plug-in host with manifest fingerprint pinning, per-file SHA-256 checks, process isolation, and rollback support; also includes an offline browser-side follow-up roster reconciler.
 
@@ -148,11 +150,12 @@ An empty desk says the account has none registered and tells you to add `local-l
 
 1. **多项目概览与台账**：在研项目汇总、节点进度、分中心累计入组、合同与开票计划、到期待办提醒。
 2. **项目里程碑与流程包**：支持通用四节点及三类内置 DM 流程预设（单纯随机化、完整数据管理、随机化 + 数据管理），支持 Excel/CSV 批量导入任务步骤、可重复多轮记录及自定义个人流程包。
-3. **项目文件工作区**：统一管理方案、已脱敏 CRF、数据字典、DS、ECS、审阅报告与签字附件副本，支持版本演进、SHA-256 指纹、差异对比、来源血缘追溯与本机 Office 副本编辑。
-4. **本机分类知识库与检索**：按 `SOP` / `DS` / `ECS` / `方案` / `标准` 等分类管理本机资料，基于 SQLite FTS5 建立可溯源全文索引，支持批量导入、版本冲突提示与原文定位。
-5. **受控 AI 对话、固定审阅与本机 MCP**：支持兼容 OpenAI Chat Completions 的本机或远程 HTTPS 接口。云端调用默认关闭。Windows 上密钥经当前账户 DPAPI 加密；其他系统只放在本次进程内存，或从环境变量 `DM_GONGFANG_API_KEY` 读取，不写入数据目录。内置本机只读短时令牌 MCP 端点（`/mcp`）。
-6. **扩展台与离线预检**：支持按 SHA-256 登记本机桌面工具入口，并内置全离线浏览器端随访名单预检与标准名单导出工具。
-7. **本机校验备份与隔离恢复**：支持在「设置 → 备份与恢复」中生成含完整性校验的快照并恢复至独立空目录。
+3. **项目质控区（离线留痕）**：按项目与交付物维护多轮质控台账（自动 `QC-001` 编号、轮次滚存、轻量切片分工、行内与批量状态切换），支持纯内存提取 `.docx` 批注（自动合并嵌套回复与去重，不落盘、不改原件、不接入 AI）及批量粘贴文本拆条。
+4. **项目文件工作区**：统一管理方案、已脱敏 CRF、数据字典、DS、ECS、审阅报告与签字附件副本，支持版本演进、SHA-256 指纹、差异对比、来源血缘追溯与本机 Office 副本编辑。
+5. **本机分类知识库与检索**：按 `SOP` / `DS` / `ECS` / `方案` / `标准` 等分类管理本机资料，基于 SQLite FTS5 建立可溯源全文索引，支持批量导入、版本冲突提示与原文定位。
+6. **受控 AI 对话、固定审阅与本机 MCP**：支持兼容 OpenAI Chat Completions 的本机或远程 HTTPS 接口。云端调用默认关闭。Windows 上密钥经当前账户 DPAPI 加密；其他系统只放在本次进程内存，或从环境变量 `DM_GONGFANG_API_KEY` 读取，不写入数据目录。内置本机只读短时令牌 MCP 端点（`/mcp`）。
+7. **扩展台与离线预检**：支持按 SHA-256 登记本机桌面工具入口，并内置全离线浏览器端随访名单预检与标准名单导出工具。
+8. **本机校验备份与隔离恢复**：支持在「设置 → 备份与恢复」中生成含完整性校验的快照并恢复至独立空目录。
 
 ### 源码运行与测试
 

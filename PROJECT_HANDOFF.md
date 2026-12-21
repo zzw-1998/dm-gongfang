@@ -1,6 +1,6 @@
 # DM 工坊（DM Gongfang）· 架构与维护说明
 
-本文档面向开发者与维护者，说明 **DM 工坊（dm-gongfang，V0.4.0，build 20261215.1）** 的软件层与数据层边界、模块入口、隔离试运行与打包审计方法。使用介绍见 [README.md](README.md)。
+本文档面向开发者与维护者，说明 **DM 工坊（dm-gongfang，V0.4.1，build 20261221.1）** 的软件层与数据层边界、模块入口、隔离试运行与打包审计方法。使用介绍见 [README.md](README.md)。
 
 ---
 
@@ -28,7 +28,7 @@
 | :--- | :--- | :--- |
 | 桌面启动与服务入口 | `frontend/index.html`、`frontend/src/main.jsx` | `scripts/Launcher.cs`、`scripts/build-launcher.ps1`、`integration/server.js` |
 | 数据根隔离与校验备份 | `frontend/src/backup-panel.jsx` | `integration/data-root.js`、`integration/backup.js` |
-| 项目概览、台账与里程碑 | `frontend/src/overview.jsx`、`core.jsx`、`ledger.jsx`、`workflow.jsx`、`workflow-packs.jsx` | `integration/ledger.js`、`workflow.js`、`workflow-presets.js` |
+| 项目概览、台账、里程碑与质控区 | `frontend/src/overview.jsx`、`core.jsx`、`ledger.jsx`、`workflow.jsx`、`workflow-packs.jsx`、`qc.jsx` | `integration/ledger.js`、`workflow.js`、`workflow-presets.js`、`qc.js` |
 | 文件工作区与版本血缘 | `frontend/src/workspace.jsx`、`artifact-review.jsx` | `integration/workspace.js`、`runs.js` |
 | 受控 Word 签字附件预填 | `frontend/src/sop-forms.jsx` | `integration/sop-forms.js`、`test/sop-forms.test.js` |
 | 知识库与全文索引 | `frontend/src/resources.jsx`、`knowledge.jsx`、`batch-library.jsx` | `integration/files.js`、`knowledge.js`、`knowledge-adapters.js`、`knowledge-batch.js` |

@@ -34,7 +34,7 @@ function Add-File([string]$source,[string]$name) {
 try {
   & $NodeBinary (Join-Path $PSScriptRoot 'build-knowledge.mjs') (Join-Path $stage 'integration')
   if($LASTEXITCODE -ne 0){throw 'Knowledge codecs could not be bundled.'}
-  foreach($file in @('integration/local-desks.js','integration/workflow-presets.js','integration/clinical-policy.js','integration/proxy.js','integration/crf-intake.js','integration/crf-intake.py','integration/sop-forms.js','integration/knowledge-batch.js','integration/knowledge.js','integration/knowledge-adapters.js','integration/review.js','integration/mcp.js')){Add-File (Join-Path $app $file) $file}
+  foreach($file in @('integration/qc.js','integration/local-desks.js','integration/workflow-presets.js','integration/clinical-policy.js','integration/proxy.js','integration/crf-intake.js','integration/crf-intake.py','integration/sop-forms.js','integration/knowledge-batch.js','integration/knowledge.js','integration/knowledge-adapters.js','integration/review.js','integration/mcp.js')){Add-File (Join-Path $app $file) $file}
   foreach ($file in @('DM工坊.exe','README.md','PROJECT_HANDOFF.md','package.json','integration/server.js','integration/data-root.js','integration/services.js','integration/ledger.js','integration/catalog.js','integration/files.js','integration/workflow.js','integration/workspace.js','integration/backup.js','integration/plugin-contract.js','integration/plugin-host.js','integration/plugin-archive.js','integration/plugin-trust.json','integration/job-isolation.js','integration/plugin-runner.mjs')) {
     if($file -eq 'DM工坊.exe'){Add-File $LauncherBinary $file}
     else{Add-File (Join-Path $app $file) $file}

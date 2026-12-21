@@ -85,20 +85,20 @@ function workbook(parts){
   });
 }
 function wordLines(parts){
-  const lines=[];let value='',count=0,style='',taking=false,skip=0,paragraph=false,hidden=false;
+  const lines=[],stack=[];let count=0,taking=false,skip=0,hidden=false;
   scanXML(parts.xml('word/document.xml'),{[word]:'w'},(n,a)=>{
-    if(n==='w:del'||n==='w:moveFrom')skip++;
-    if(n==='w:p'){paragraph=true;value='';count++;style='';}
-    if(n==='w:pStyle')style=a['w:val']||'';
+    if(n==='w:del'||n==='w:moveFrom'||n==='w:instrText')skip++;
+    if(n==='w:p'){count++;stack.push({value:'',style:'',count});}
+    if(n==='w:pStyle'&&stack.length)stack.at(-1).style=a['w:val']||'';
     if(n==='w:r')hidden=false;
     if(n==='w:vanish'&&a['w:val']!=='0'&&a['w:val']!=='false')hidden=true;
     if(n==='w:t')taking=true;
-    if(n==='w:tab'||n==='w:br')value+=' ';
+    if((n==='w:tab'||n==='w:br'||n==='w:cr')&&stack.length)stack.at(-1).value+=' ';
   },n=>{
     if(n==='w:t')taking=false;
-    if(n==='w:del'||n==='w:moveFrom')skip--;
-    if(n==='w:p'){paragraph=false;if(value.trim())lines.push({value:value.trim(),at:'段落 '+count,heading:/Heading|标题/i.test(style)});}
-  },v=>{if(paragraph&&taking&&!skip&&!hidden)value+=v;});
+    if(n==='w:del'||n==='w:moveFrom'||n==='w:instrText')skip--;
+    if(n==='w:p'){const frame=stack.pop();if(frame?.value.trim())lines.push({value:frame.value.trim(),at:'段落 '+frame.count,heading:/Heading|标题/i.test(frame.style)});}
+  },v=>{const frame=stack.at(-1);if(frame&&taking&&!skip&&!hidden)frame.value+=v;});
   return lines;
 }
 function tableEntries(sheets){
@@ -144,25 +144,28 @@ function sampleWorkbook(sheets,options){
   if(!chosen&&options.sheet)throw Error('所选工作表不存在或已隐藏，请重新选择。');
   if(!chosen)return {rows:[],count:0};
   const {sheet,header}=chosen,start=options.start??(header?header.number+1:sheet.rows[0]?.number||1);
-  const eligible=sheet.rows.filter(r=>r.number>=start),result=eligible.slice(0,12).map(r=>{
+  const take=Number.isInteger(options.limit)&&options.limit>0?options.limit:12;
+  const eligible=sheet.rows.filter(r=>r.number>=start),result=eligible.slice(0,take).map(r=>{
     let cells=r.values.map((value,i)=>({i,label:String(header?.values[i]||''),value:String(value??'')})).filter(c=>c.value.trim());
     if(header&&r.number>header.number)cells.sort((a,b)=>(preferredColumns.get(norm(a.label))??999)-(preferredColumns.get(norm(b.label))??999));
     return {locator:sheet.name+' · 行 '+r.number,cells:cells.slice(0,12).map(c=>(header&&r.number>header.number&&c.label?c.label+'=':'')+c.value.slice(0,120))};
   });
   return {rows:result,count:eligible.length,worksheet:{sheet:sheet.name,options:sheets.map(s=>s.name),start,last:sheet.rows.at(-1)?.number||0}};
 }
-export function projectFileExcerpt(file,{staticTextOnly=false,worksheetSample}={}){
+export function projectFileExcerpt(file,{staticTextOnly=false,worksheetSample,start=1,limit=12,maxCell=200}={}){
   const readParts=staticTextOnly?staticParts:officeParts;
   const ext=path.extname(file.name).toLowerCase(),bytes=Buffer.from(file.bytes);
-  if(bytes.length>8*1024*1024)return {rows:[],note:'此版本超过 8 MB，请下载查看。'};
+  const cap=staticTextOnly?24*1024*1024:8*1024*1024;
+  if(bytes.length>cap)return {rows:[],note:staticTextOnly?'此版本超过 24 MB，请下载查看。':'此版本超过 8 MB，请下载查看。'};
   const rows=[];
   let count=0;
   function add(locator,cells){
-    count++;if(rows.length<12)rows.push({locator,cells:Array.from(cells.slice(0,10),v=>String(v??'').slice(0,200))});
+    count++;
+    if(count>=start&&rows.length<limit)rows.push({locator,cells:Array.from(cells.slice(0,12),v=>String(v??'').slice(0,maxCell))});
   }
   if(ext==='.xlsx'){
     const sheets=workbook(readParts(bytes));
-    if(worksheetSample)return sampleWorkbook(sheets,worksheetSample);
+    if(worksheetSample)return sampleWorkbook(sheets,{...worksheetSample,limit:worksheetSample.limit??limit});
     for(const sheet of sheets)for(const row of sheet.rows)add(sheet.name+' · 行 '+row.number,row.values);
   }else if(ext==='.docx'){
     for(const line of wordLines(readParts(bytes)))add(line.at,[line.value]);
@@ -190,11 +193,12 @@ export function clinicalTables(file){
   },n=>{if(n==='w:t')inText=false;if(n==='w:tc'){row.push(cell);inCell=false;}},v=>{if(inCell&&inText)cell+=v;});
   return sheets;
 }
-export function extractKnowledge(file){
+export function extractKnowledge(file,{staticTextOnly=false}={}){
+  const readParts=staticTextOnly?staticParts:officeParts;
   const ext=path.extname(file.name).toLowerCase(),bytes=Buffer.from(file.bytes);
   let entries,hint='';
-  if(ext==='.xlsx'){const sheets=workbook(officeParts(bytes));hint=sheets.map(s=>s.name+' '+s.rows.slice(0,5).map(r=>r.values.join(' ')).join(' ')).join(' ');entries=tableEntries(sheets);}
-  else if(ext==='.docx')entries=sections(wordLines(officeParts(bytes)));
+  if(ext==='.xlsx'){const sheets=workbook(readParts(bytes));hint=sheets.map(s=>s.name+' '+s.rows.slice(0,5).map(r=>r.values.join(' ')).join(' ')).join(' ');entries=tableEntries(sheets);}
+  else if(ext==='.docx')entries=sections(wordLines(readParts(bytes)));
   else if(['.md','.txt','.csv','.tsv'].includes(ext)){
     let raw;try{raw=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{raw=new TextDecoder('gb18030',{fatal:true}).decode(bytes);}
     if(raw.includes('\0'))throw Error('资料含二进制内容。');

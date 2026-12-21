@@ -7,7 +7,7 @@ import {archiveEntries} from '../integration/plugin-archive.js';
 const digest=b=>createHash('sha256').update(b).digest('hex');
 const origin=fileURLToPath(new URL('..',import.meta.url));
 const base=['DM工坊.exe','README.md','PROJECT_HANDOFF.md','package.json','dist/task-steps.xlsx','dist/index.html','dist/zongzi.png','runtime/node.exe',
-  ...'server.js data-root.js services.js ledger.js catalog.js files.js workflow.js workspace.js backup.js plugin-contract.js plugin-host.js plugin-archive.js plugin-trust.json job-isolation.js plugin-runner.mjs runs.js knowledge.js knowledge-adapters.js knowledge-codecs.js review.js mcp.js local-desks.js workflow-presets.js clinical-policy.js proxy.js crf-intake.js crf-intake.py sop-forms.js knowledge-batch.js'.split(' ').map(n=>'integration/'+n),
+  ...'server.js data-root.js services.js ledger.js catalog.js files.js workflow.js workspace.js backup.js plugin-contract.js plugin-host.js plugin-archive.js plugin-trust.json job-isolation.js plugin-runner.mjs runs.js knowledge.js knowledge-adapters.js knowledge-codecs.js review.js mcp.js local-desks.js workflow-presets.js clinical-policy.js proxy.js crf-intake.js crf-intake.py sop-forms.js knowledge-batch.js qc.js'.split(' ').map(n=>'integration/'+n),
   ...'Node react react-dom scheduler read-excel-file fflate saxen worker-f unzipper-esm papaparse'.split(' ').map(n=>'licenses/'+n+'.txt')];
 export function auditRelease(stage,edition){
  if(!['Core','Personal'].includes(edition))throw Error('未知发行类型。');
@@ -15,7 +15,7 @@ export function auditRelease(stage,edition){
  const html=fs.readFileSync(path.join(stage,'dist/index.html'),'utf8'),assets=[...html.matchAll(/(?:src|href)="\/assets\/(index-[\w-]+\.(?:js|css))"/g)].map(m=>'dist/assets/'+m[1]);
  if(assets.length!==2||!assets.some(n=>n.endsWith('.css'))||!assets.some(n=>n.endsWith('.js')))throw Error('界面入口资源无效。');assets.forEach(n=>allowed.add(n));
  for(const name of base.filter(n=>n==='README.md'||n==='PROJECT_HANDOFF.md'||n==='package.json'||n.startsWith('integration/')&&!n.endsWith('knowledge-codecs.js')))allowDigest.set(name,digest(fs.readFileSync(path.join(origin,name))));
- allowDigest.set('runtime/node.exe','b3094d0b49f9ad602262a9921551737bb97637c05dd357a06ae98188d7290aa3');allowDigest.set('DM工坊.exe','ba34b6878114d794b9efbb738d66013dcc06b918b9ae1877c1c10e788b3e507d');
+ allowDigest.set('runtime/node.exe','b3094d0b49f9ad602262a9921551737bb97637c05dd357a06ae98188d7290aa3');allowDigest.set('DM工坊.exe','55c5108794bd07017c58728362eb009e12aa84ddc216b4e1da0a8d9250a9b96f');
  allowDigest.set('dist/zongzi.png',digest(fs.readFileSync(path.join(origin,'frontend/public/zongzi.png'))));
  const add=path.join(stage,'optional');if(fs.existsSync(add)){
    if(edition==='Core')throw Error('核心包出现插件。');

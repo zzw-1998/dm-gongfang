@@ -1,4 +1,4 @@
-import {inspectSource,policyIssues,policyVersion,systemPrompt} from './clinical-policy.js';
+import {hardRedIssues,hardRedLabels,hardSourceLabels,inspectSource,isShellSourceIssue,policyIssues,policyVersion,systemPrompt} from './clinical-policy.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -25,7 +25,59 @@ const permitted={
 const local=base=>['127.0.0.1','localhost','[::1]'].includes(new URL(base).hostname);
 const checksum=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const promptVersion='review-1.1 / '+policyVersion;
-const flagged=v=>/(?:\b1[3-9]\d{9}\b|\b\d{17}[\dX]\b|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|(?:住院号|身份证号|姓名)\s*[:：]\s*[^\s，,；;]{2,}|(?:sk-|ghp_)[\w-]{12,})/i.test(v);
+const flagged=v=>/(?:\b1[3-9]\d{9}\b|\b\d{17}[\dX]\b|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|(?:住院号|身份证号|姓名)[ \t]*[:：][ \t]*[^\s，,；;"'}\]】\[「\-_—□☐]{2,}|(?:sk-|ghp_)[\w-]{12,})/i.test(v);
+const scanTextOf=packet=>[packet.question,...(packet.history||[]).map(m=>m.text),...(packet.rows||[]).flatMap(r=>[r.locator,...Object.values(r.fields||{})]),...(packet.evidence||[]).flatMap(e=>[e.locator,e.body])].filter(Boolean).join('\n').replace(/([:：=])[ \t]*(?:[_—\-□☐]{2,}|[_—\-□☐ \t]*(?=$|\r?\n))/g,'；');
+const payloadLimit=(conversation,task)=>!conversation&&task!=='question'?32000:12000;
+const payloadLimitMessage=(conversation,task)=>!conversation&&task!=='question'?'片段过多，请减少「最多条数」或分段审阅。':'片段过多，请减少引用范围。';
+function parseReviewRange(range){
+  if(range==null)return {start:1,limit:40};
+  if(typeof range!=='object'||Array.isArray(range))throw Error('审阅范围无效。');
+  const start=range.start==null?1:range.start,limit=range.limit==null?40:range.limit;
+  if(!Number.isInteger(start)||start<1||start>100000)throw Error('起始条须为 1 至 100000 的整数。');
+  if(!Number.isInteger(limit)||limit<1||limit>120)throw Error('最多条数须为 1 至 120 的整数。');
+  return {start,limit};
+}
+function parseModelJson(reply){
+  const raw=String(reply??'').trim();
+  try{return JSON.parse(raw);}catch{/* try a fenced or wrapped object */}
+  const fenced=/```(?:json)?\s*([\s\S]*?)```/i.exec(raw);
+  if(fenced)try{return JSON.parse(fenced[1].trim());}catch{/* fall through to the outer object */}
+  const first=raw.indexOf('{'),last=raw.lastIndexOf('}');
+  if(first>=0&&last>first)try{return JSON.parse(raw.slice(first,last+1));}catch{/* not JSON */}
+  throw Error('模型未返回有效 JSON。');
+}
+function applyMask(store,projectId,rows,packet){
+  const pairs=[];
+  const project=store.state().projects.find(p=>p.id===projectId);
+  if(project)for(const [value,placeholder] of [[project.name,'【项目名称】'],[project.short_name,'【项目简称】'],[project.code,'【项目编号】']])if(typeof value==='string'&&value.trim().length>=2)pairs.push([value.trim(),placeholder]);
+  for(const dict of store.records('clinical.aliases.'+projectId))for(const r of dict?.entries||[]){
+    const term=typeof r?.term==='string'?r.term.trim():'';
+    if(term.length<2)continue;
+    const raw=r.placeholder||r.alias||r.replacement||r.code||'【已脱敏词】';
+    const placeholder=typeof raw==='string'&&raw.trim()?raw.trim():'【已脱敏词】';
+    if(term!==placeholder)pairs.push([term,placeholder]);
+  }
+  const seen=new Set(),unique=[];
+  for(const pair of pairs){if(seen.has(pair[0]))continue;seen.add(pair[0]);unique.push(pair);}
+  unique.sort((a,b)=>b[0].length-a[0].length);
+  const counts=new Map();let count=0;
+  const replace=text=>{
+    let out=text;
+    for(const [term,placeholder] of unique){
+      if(!out.includes(term))continue;
+      const n=out.split(term).length-1;
+      out=out.replaceAll(term,placeholder);count+=n;counts.set(placeholder,(counts.get(placeholder)||0)+n);
+    }
+    return out;
+  };
+  for(const row of rows){
+    if(typeof row.locator==='string')row.locator=replace(row.locator);
+    if(row.fields&&typeof row.fields==='object')for(const key of Object.keys(row.fields))if(typeof row.fields[key]==='string')row.fields[key]=replace(row.fields[key]);
+  }
+  if(typeof packet.question==='string')packet.question=replace(packet.question);
+  if(Array.isArray(packet.history))packet.history=packet.history.map(item=>({...item,text:typeof item.text==='string'?replace(item.text):item.text}));
+  return {enabled:true,count,items:[...counts].map(([placeholder,n])=>({placeholder,count:n}))};
+}
 function adapterPath(input){
   if(!input||!path.isAbsolute(input)||path.extname(input).toLowerCase()!=='.mjs')return '';
   try{return fs.statSync(input).isFile()?fs.realpathSync.native(input):'';}catch{return '';}
@@ -42,36 +94,54 @@ async function cliCall(script,payload){
   });}finally{fs.rmSync(dir,{recursive:true,force:true});}
 }
 function excerptRows(v,task,options){
-  if(task==='question'&&!v.name.toLowerCase().endsWith('.json')){
-    const {rows,count,worksheet}=projectFileExcerpt(v,options);
-    return {snippets:rows.map((r,i)=>({id:'A'+(i+1),locator:r.locator,fields:{excerpt:r.cells.join(' · ').slice(0,280)}})),coverage:{read:rows.length,detectedRows:count||0,...(worksheet?{worksheet}:{})}};
-  }
-  let rows=[];
-  if(v.name.toLowerCase().endsWith('.json')){
+  if(task==='question'){
+    if(!v.name.toLowerCase().endsWith('.json')){
+      const {rows,count,worksheet}=projectFileExcerpt(v,options);
+      return {snippets:rows.map((r,i)=>({id:'A'+(i+1),locator:r.locator,fields:{excerpt:r.cells.join(' · ').slice(0,280)}})),coverage:{read:rows.length,detectedRows:count||0,...(worksheet?{worksheet}:{})}};
+    }
+    let rows=[];
     const payload=JSON.parse(v.bytes),items=payload.specifications||payload.fields||payload.issues;
     if(Array.isArray(items))rows=items.slice(0,18).map((item,i)=>({locator:'条目 '+(i+1),fields:{rule:item.rule?.rule_oid||item.rule_id||'',source:item.source_location||'',variable:item.field_id||'',target:item.rule?.target_full_paths?.[0]||'',condition:item.rule?.rule_description||'',failure:item.missing||item.message||''}}));
-  }else if(!v.name.toLowerCase().endsWith('.pdf')){
-    try{rows=extractKnowledge({name:v.name,bytes:v.bytes,kind:v.kind}).entries;}catch{/* Metadata remains usable when the layout has no matching adapter. */}
-  }
-  const snippets=[];
-  for(const row of rows){
-    const fields=Object.fromEntries((permitted[task]||[]).filter(k=>row.fields[k]!==undefined&&row.fields[k]!=='').map(k=>[k,String(row.fields[k]).slice(0,170)]));
-    if(task==='question'){
+    const snippets=[];
+    for(const row of rows){
+      const fields=Object.fromEntries((permitted[task]||[]).filter(k=>row.fields[k]!==undefined&&row.fields[k]!=='').map(k=>[k,String(row.fields[k]).slice(0,170)]));
       const excerpt=row.body||Object.values(row.fields).filter(Boolean).join(' · ');
       if(excerpt)fields.excerpt=excerpt.slice(0,280);
+      if(Object.keys(fields).length){snippets.push({id:'A'+(snippets.length+1),locator:row.locator.slice(0,150),fields});}
+      if(snippets.length===12)break;
     }
-    if(!Object.keys(fields).length&&/\.(docx|md|txt)$/i.test(v.name)&&['crf','fmea'].includes(task)&&row.body)fields.excerpt=row.body.slice(0,170);
-    if(Object.keys(fields).length){snippets.push({id:'A'+(snippets.length+1),locator:row.locator.slice(0,150),fields});}
-    if(snippets.length===12)break;
+    return {snippets,coverage:{read:snippets.length,detectedRows:rows.length,scope:'选取前 12 条含许可字段的索引记录'}};
   }
-  return {snippets,coverage:{read:snippets.length,detectedRows:rows.length,scope:'选取前 12 条含许可字段的索引记录'}};
+  const maxField=320,start=Number.isInteger(options?.start)?options.start:1,limit=Number.isInteger(options?.limit)?options.limit:40;
+  let rows=[],usedFallback=false;
+  const lower=v.name.toLowerCase();
+  if(lower.endsWith('.json')){
+    const payload=JSON.parse(v.bytes),items=payload.specifications||payload.fields||payload.issues;
+    if(Array.isArray(items))rows=items.map((item,i)=>({locator:'条目 '+(i+1),fields:{rule:item.rule?.rule_oid||item.rule_id||'',source:item.source_location||'',variable:item.field_id||'',target:item.rule?.target_full_paths?.[0]||'',condition:item.rule?.rule_description||'',failure:item.missing||item.message||''}}));
+  }else if(!lower.endsWith('.pdf')&&/\.(docx|xlsx|txt|md|csv|tsv)$/i.test(v.name)){
+    try{rows=extractKnowledge({name:v.name,bytes:v.bytes,kind:v.kind},{staticTextOnly:true}).entries;}catch{rows=[];}
+    if(!rows.length)try{
+      const excerpt=projectFileExcerpt(v,{staticTextOnly:true,start:1,limit:100000,maxCell:maxField});
+      rows=(excerpt.rows||[]).map(r=>({locator:r.locator,fields:{excerpt:r.cells.join(' · ')},body:r.cells.join(' · ')}));
+      usedFallback=rows.length>0;
+    }catch{rows=[];}
+  }
+  const allSnippets=[];
+  for(const row of rows){
+    const fields=Object.fromEntries((permitted[task]||[]).filter(k=>row.fields?.[k]!==undefined&&row.fields[k]!=='').map(k=>[k,String(row.fields[k]).slice(0,maxField)]));
+    if(!Object.keys(fields).length&&(usedFallback||/\.(docx|md|txt)$/i.test(v.name)&&['crf','fmea'].includes(task))&&row.body)fields.excerpt=String(row.body).slice(0,maxField);
+    if(Object.keys(fields).length)allSnippets.push({id:'A'+(allSnippets.length+1),locator:String(row.locator||'').slice(0,150),fields});
+  }
+  const snippets=allSnippets.slice(start-1,start-1+limit);
+  return {snippets,coverage:{read:snippets.length,detectedRows:allSnippets.length,start,end:snippets.length?start+snippets.length-1:0,limit,scope:snippets.length?`第 ${start}–${start+snippets.length-1} 条（共 ${allSnippets.length} 条）`:`共 ${allSnippets.length} 条`}};
 }
 function validateReply(data,ids,task){
-  if(!data||!Array.isArray(data.findings)||data.findings.length>12)throw Error('模型结果未通过结构校验。');
+  const broad=task!=='question',maxFindings=broad?40:12,maxRefs=broad?40:12,maxSuggestion=broad?1200:700;
+  if(!data||!Array.isArray(data.findings)||data.findings.length>maxFindings)throw Error('模型结果未通过结构校验。');
   return data.findings.map(item=>{
-    if(!Array.isArray(item?.refs)||!item.refs.length||item.refs.length>12||item.refs.some(id=>!ids.has(id)))throw Error('模型结果缺少有效来源引用。');
+    if(!Array.isArray(item?.refs)||!item.refs.length||item.refs.length>maxRefs||item.refs.some(id=>!ids.has(id)))throw Error('模型结果缺少有效来源引用。');
     if(task==='progress'){if(!['progress','enrollment'].includes(item.signal))throw Error('简报只能引用已登记的事实类型。');return {signal:item.signal,refs:[...new Set(item.refs)]};}
-    if(typeof item.suggestion!=='string'||!item.suggestion.trim()||item.suggestion.length>700)throw Error('模型建议格式无效。');
+    if(typeof item.suggestion!=='string'||!item.suggestion.trim()||item.suggestion.length>maxSuggestion)throw Error('模型建议格式无效。');
     return {suggestion:item.suggestion.trim(),refs:[...new Set(item.refs)],status:'待人工复核'};
   });
 }
@@ -127,6 +197,7 @@ export function fixedReviews(store,workspace,kb,services,{cli=process.env.DM_WOR
     const ctx=workspace.reviewContext(project,{...request,connection:cliMode?'':request.connection});
     const documents=ctx.inputs.map(v=>workspace.getVersion(project,v.id)),input=documents[0];
     const conversation=ctx.task==='question'&&request.conversation===true;
+    const range=parseReviewRange(request.range);
     const ranges=request.worksheetRanges??[];
     if(!Array.isArray(ranges)||ranges.length>6||ranges.some(r=>!conversation||!r||!documents.some(d=>d.id===r.version&&/\.xlsx$/i.test(d.name))||typeof r.sheet!=='string'||r.sheet.length>64||r.start!=null&&(!Number.isInteger(r.start)||r.start<1||r.start>1048576))||new Set(ranges.map(r=>r.version)).size!==ranges.length)throw Error('工作表或起始行不在所选文件范围内。');
     const unreadable=[];
@@ -140,7 +211,7 @@ export function fixedReviews(store,workspace,kb,services,{cli=process.env.DM_WOR
         if(!selected.length)unreadable.push('文件 '+(i+1)+' 没有可发送的文字片段。');
         rows.push(...selected.map((r,j)=>({...r,id:'F'+(i+1)+'-'+(j+1),locator:'F'+(i+1)+' · '+r.locator})));
         return {...sample.coverage,file:'F'+(i+1),version:doc.id,read:selected.length};});
-    }else if(input){const sample=excerptRows(input,ctx.task);rows=sample.snippets;coverage=sample.coverage;}
+    }else if(input){const sample=excerptRows(input,ctx.task,ctx.task==='question'?undefined:range);rows=sample.snippets;coverage=sample.coverage;}
     const selected=request.citations??[];
     if(!Array.isArray(selected)||selected.length>12||new Set(selected).size!==selected.length)throw Error('最多选择 12 条不同的引用。');
     const hits=selected.map(id=>kb.cite({id,project}));
@@ -160,38 +231,74 @@ export function fixedReviews(store,workspace,kb,services,{cli=process.env.DM_WOR
       if(!Array.isArray(history)||history.length>4||history.some(m=>!m||!['user','assistant'].includes(m.role)||typeof m.text!=='string'||m.text.length>700))throw Error('对话上下文超出范围。');
       packet.history=history.map(({role,text})=>({role,text}));packet.question=request.question.trim();
     }
-    const sensitive=flagged(JSON.stringify(packet));
-    const blockers=[...unreadable];if(!rows.length&&(input||ctx.task!=='question'))blockers.push('此版本没有可预览的文本片段。可取消引用文件，手动输入已核对的内容。');
-    const findings=[];
-    if(sensitive)findings.push(conversation?'发送片段中可能包含身份标识或联系方式。':'片段命中敏感信息检查，请先人工脱敏并登记新版本。');
-    if(cloud&&!conversation&&(!profile.allowProjectCloud||!profile.region))blockers.push('该连接须明确服务区域并允许项目外发。');
+    const maskOn=request.maskIdentifiers===true;
+    const masked=maskOn?applyMask(store,project,rows,packet):{enabled:false,count:0,items:[]};
+    const scanText=scanTextOf(packet);
+    const sensitive=flagged(conversation?JSON.stringify(packet):scanText);
+    const blockers=[...unreadable];
+    if(!conversation&&input&&/\.pdf$/i.test(input.name))blockers.push('PDF 暂不支持自动提取正文，请改用 .docx / .xlsx / 纯文本，或手动粘贴已核对内容。');
+    else if(!rows.length&&(input||ctx.task!=='question'))blockers.push(!conversation&&coverage?.detectedRows>0?`起始条超出范围（共 ${coverage.detectedRows} 条）。`:'此版本没有可预览的文本片段。可取消引用文件，手动输入已核对的内容。');
     const supplied=request.safety||{};
     const prose=[packet.question,...(packet.history||[]).map(m=>m.text)].filter(Boolean).join('\n');
     const p=conversation?store.state().projects.find(v=>v.id===project):null;
     const projectWords=p&&[p.code,p.short_name,p.name,...store.records('clinical.aliases.'+project).flatMap(d=>d.entries.map(r=>r.term))].filter(v=>v&&v.length>=2);
     const needsReview=conversation&&(documents.length>0||ctx.evidence.length>0||projectWords.some(w=>prose.includes(w))||/申办方|未公开|本研究|本项目|方案编号|研究编号|项目编号|受试者清单/.test(prose)||prose.length>1000);
     const autoKind=needsReview?'yellow':'public';
-    const safety=conversation?{kind:autoKind}:supplied;
     const material=!!input||ctx.evidence.length>0||ctx.task==='progress'||!!needsReview;
+    const safety=conversation?{kind:autoKind}:(supplied.kind?supplied:{...(request.safety||{}),kind:material?'yellow':'public'});
     const outboundText=modelPrompt(ctx.task,packet);
     let clearance='';
-    if(profile){
-      if(conversation&&material){
-        if(cloud&&!profile.region)findings.push('该连接尚未登记服务区域。');
-        if(cloud&&!profile.allowProjectCloud)findings.push('该连接没有常设的项目外发许可。');
-        if(cliMode)findings.push('本机适配器自行决定是否转发片段。');
+    const stripped=[],reviewedWarnings=[],warningList=[];
+    if(conversation){
+      const findings=[];
+      if(sensitive)findings.push('发送片段中可能包含身份标识或联系方式。');
+      if(profile){
+        if(material){
+          if(cloud&&!profile.region)findings.push('该连接尚未登记服务区域。');
+          if(cloud&&!profile.allowProjectCloud)findings.push('该连接没有常设的项目外发许可。');
+          if(cliMode)findings.push('本机适配器自行决定是否转发片段。');
+        }
+        if(cliMode)findings.push(...policyIssues({content:outboundText,safety,uncontrolled:true,projectMaterial:material,advisory:conversation}));
+        else{const gate=services.assess({safety,model},profile,outboundText,{project,projectMaterial:material,workspaceChat:conversation});clearance=gate.stamp;findings.push(...gate.issues);}
+        for(const [i,doc] of documents.entries())for(const issue of inspectSource(doc))findings.push('F'+(i+1)+' · '+issue);
+        for(const f of ctx.evidence)findings.push(...inspectSource({name:f.name,bytes:sourceBytes(f.id,project)}));
       }
-      if(cliMode)findings.push(...policyIssues({content:outboundText,safety,uncontrolled:true,projectMaterial:material,advisory:conversation}));
-      else{const gate=services.assess({safety,model},profile,outboundText,{project,projectMaterial:material,workspaceChat:conversation});clearance=gate.stamp;findings.push(...gate.issues);}
-      for(const [i,doc] of documents.entries())for(const issue of inspectSource(doc))findings.push(conversation?'F'+(i+1)+' · '+issue:issue);
-      for(const f of ctx.evidence)findings.push(...inspectSource({name:f.name,bytes:sourceBytes(f.id,project)}));
+      warningList.push(...new Set(findings));
+    }else{
+      if(sensitive)blockers.push('片段命中敏感信息检查，请先人工脱敏并登记新版本。');
+      if(safety.kind==='unknown')blockers.push('红区或尚未确定的材料仅供本地处理。');
+      const reds=new Set(hardRedIssues(scanText));
+      for(const label of reds)blockers.push(label);
+      if(profile){
+        const issues=cliMode?policyIssues({content:scanText,safety,uncontrolled:true,projectMaterial:material,advisory:true}):[];
+        if(!cliMode){const gate=services.assess({safety,model},profile,outboundText,{project,projectMaterial:material,reviewMode:true,scanText});clearance=gate.stamp;issues.push(...gate.issues);}
+        for(const issue of issues)if(reds.has(issue))blockers.push(issue);else reviewedWarnings.push(issue);
+        if(cloud&&!profile.region)warningList.push('该连接尚未登记服务区域。');
+        if(cloud&&!profile.allowProjectCloud)warningList.push('该连接没有常设的项目外发许可（确认后仅本次发送）。');
+        if(cliMode)warningList.push('本机适配器自行决定是否转发片段。');
+        const sourceIssues=[];
+        for(const doc of documents)sourceIssues.push(...inspectSource(doc));
+        for(const f of ctx.evidence)sourceIssues.push(...inspectSource({name:f.name,bytes:sourceBytes(f.id,project)}));
+        for(const issue of sourceIssues){
+          if(isShellSourceIssue(issue)){stripped.push(issue);continue;}
+          if(hardSourceLabels.has(issue)){blockers.push(issue);continue;}
+          if([...hardRedLabels].some(label=>reds.has(label)&&issue.includes(label)))continue;
+          warningList.push(issue);
+        }
+      }
+      if(stripped.length){
+        const brief=[...new Set(stripped.map(s=>s.split(' · ')[0]))].join('、');
+        warningList.push('已自动跳过原文件未发送的壳子信息（'+brief+'），仅发送以下可见纯文本；原文件未改动。');
+      }
+      warningList.push(...reviewedWarnings);
     }
-    const warnings=conversation?[...new Set(findings)]:[];
-    if(!conversation)blockers.push(...new Set(findings));
-    const context={...ctx,clearance,safety,conversation,warnings,generalConfirmation:conversation&&!needsReview&&!warnings.length,proxy:profile?.proxy||'',policyVersion,systemPrompt,evidence,input:ctx.input,connection:profile?.id||null,model,destination,region:profile?.region||'未登记',cloud,cli:cliMode,
-      base:profile?.base||'',facts,rows,coverage,checks,classification:blockers.length?'待处理':conversation?(material?'项目对话':'通用提问'):({public:'公开',synthetic:'合成',yellow:'已复核黄区'})[safety.kind]||'本地预检',blockers,promptVersion,prompt:prompts[ctx.task],sent:false};
-    context.payloadPreview=modelPrompt(ctx.task,packet);
-    if(context.payloadPreview.length>12000)blockers.push('片段过多，请减少引用范围。');
+    const warnings=conversation?warningList:[...new Set(warningList)].filter(item=>!blockers.includes(item));
+    const uniqueBlockers=[...new Set(blockers)];
+    const maxPayload=payloadLimit(conversation,ctx.task);
+    if(outboundText.length>maxPayload)uniqueBlockers.push(payloadLimitMessage(conversation,ctx.task));
+    const context={...ctx,clearance,safety,conversation,warnings,reviewedWarnings:conversation?warnings:[...new Set(reviewedWarnings)],stripped,masked,generalConfirmation:conversation&&!needsReview&&!warnings.length,proxy:profile?.proxy||'',policyVersion,systemPrompt,evidence,input:ctx.input,connection:profile?.id||null,model,destination,region:profile?.region||'未登记',cloud,cli:cliMode,
+      base:profile?.base||'',facts,rows,coverage,checks,classification:uniqueBlockers.length?'待处理':conversation?(material?'项目对话':'通用提问'):({public:'公开',synthetic:'合成',yellow:'项目审阅'})[safety.kind]||'本地预检',blockers:uniqueBlockers,promptVersion,prompt:prompts[ctx.task],sent:false};
+    context.payloadPreview=outboundText;
     const digest=checksum([store.activeRoot(),context,cliMode?checksum(fs.readFileSync(adapterPath(cli))):'']);
     return {context,digest,packet};
   }
@@ -206,8 +313,9 @@ export function fixedReviews(store,workspace,kb,services,{cli=process.env.DM_WOR
     try{
       const prompt=c.payloadPreview;
       const instruction=taskInstruction(c.task),payload=JSON.stringify(packet),messages=[{role:'system',content:systemPrompt},{role:'system',content:instruction},{role:'user',content:payload}];
-      const dispatch={instruction,payload,project,projectMaterial:!!c.input||c.evidence.length>0||c.task==='progress',workspaceChat:c.conversation,reviewedWarnings:c.warnings};
-      if(prompt.length>12000)throw Error('片段过多，请减少引用范围。');
+      const maxPayload=payloadLimit(c.conversation,c.task);
+      const dispatch={instruction,payload,project,projectMaterial:!!c.input||c.evidence.length>0||c.task==='progress',workspaceChat:c.conversation,reviewMode:!c.conversation,scanText:c.conversation?undefined:scanTextOf(packet),maxPrompt:maxPayload,reviewedWarnings:c.reviewedWarnings||[]};
+      if(prompt.length>maxPayload)throw Error(payloadLimitMessage(c.conversation,c.task));
       if(c.task==='question'){
         const r=c.cli?await cliCall(adapterPath(cli),{op:'question',model:c.model,messages}):await services.call({id:c.connection,model:c.model,expectedBase:c.base,confirm:true,prompt,safety:c.safety},false,dispatch);
         if(typeof r.reply!=='string'||!r.reply.trim())throw Error('所选模型没有返回文字回答。');
@@ -218,20 +326,23 @@ export function fixedReviews(store,workspace,kb,services,{cli=process.env.DM_WOR
         return {reply,ticket:body+'.'+sign(body),resultId:id};
       }
       let result;if(c.cli)result=await cliCall(adapterPath(cli),{op:'review',model:c.model,messages});
-      else{const r=await services.call({id:c.connection,model:c.model,expectedBase:c.base,confirm:true,prompt,safety:c.safety},false,dispatch);try{result=JSON.parse(r.reply);}catch{throw Error('模型未返回有效 JSON。');}}
+      else{const r=await services.call({id:c.connection,model:c.model,expectedBase:c.base,confirm:true,prompt,safety:c.safety},false,dispatch);result=parseModelJson(r.reply);}
       const refs=[...c.rows,...c.evidence],findings=validateReply(result,new Set(refs.map(r=>r.id)),c.task);
       if(store.activeRoot()!==root)throw Error('数据根已改变。');
       const final={id,label:'AI 初筛',authorization:c.safety.kind==='yellow'?{category:'yellow',permit:c.safety.permit,preparer:c.safety.preparer,reviewer:c.safety.reviewer,proof:c.safety.proof}: {category:c.safety.kind},task:c.task,promptVersion,model:c.model,standard:c.standard,input:c.input,created:new Date().toISOString(),facts:c.facts,findings,
         citations:refs.map(({id,locator,citation,version,source,trust,file})=>({id,locator,citation,version,source,trust,file}))};
       const ticket=remember(finals,{project,root,final});status='completed';return {final,ticket};
     }finally{
-      store.updateRecord('ai.event.'+id,()=>({id,task:c.task,at:new Date().toISOString(),duration_ms:Date.now()-start,status,...(c.conversation?{confirmedWarnings:c.warnings.length}:{})}),root);
+      const event={id,task:c.task,at:new Date().toISOString(),duration_ms:Date.now()-start,status};
+      if(c.conversation||c.warnings.length>0)event.confirmedWarnings=c.warnings.length;
+      if(c.masked?.count>0)event.maskedCount=c.masked.count;
+      store.updateRecord('ai.event.'+id,()=>event,root);
     }
   }
-  function save(project,{ticket,confirm,verifiedBy,disposition,adoptionProof}){
+  function save(project,{ticket,confirm,verifiedBy='',disposition='',adoptionProof=''}={}){
     const entry=finals.get(ticket);if(!entry||entry.project!==project||entry.root!==store.activeRoot()||entry.until<Date.now()||confirm!==true)throw Error('结果保存确认无效或已过期。');
-    if([verifiedBy,disposition,adoptionProof].some(s=>typeof s!=='string'||!s.trim()||s.length>160))throw Error('请登记核实人、处置与线下核实凭证。');
-    const saved=workspace.saveReview(project,{...entry.final,adoption:{verifiedBy,disposition,adoptionProof,at:new Date().toISOString()}});finals.delete(ticket);return saved;
+    if([verifiedBy,disposition,adoptionProof].some(s=>typeof s!=='string'||s.length>160))throw Error('核实人、处置与凭证须为 160 字以内的文字。');
+    const saved=workspace.saveReview(project,{...entry.final,adoption:{verifiedBy:verifiedBy.trim(),disposition:disposition.trim(),adoptionProof:adoptionProof.trim(),at:new Date().toISOString()}});finals.delete(ticket);return saved;
   }
   async function models(id){
     const p=profiles().find(v=>v.id===id);if(!p)throw Error('连接不存在。');

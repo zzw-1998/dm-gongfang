@@ -34,12 +34,12 @@ test('公开身份、版本和旧安装校验字符串一致',()=>{
   const pkg=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
   const launcher=fs.readFileSync(path.join(root,'scripts/Launcher.cs'),'utf8');
   assert.equal(pkg.name,'dm-gongfang');
-  assert.equal(pkg.version,'0.4.0');
+  assert.equal(pkg.version,'0.4.1');
   assert.equal(Object.hasOwn(pkg,'private'),false);
   assert.equal(appId,'dm-gongfang');
   assert.equal(legacyAppId,'personal-dm-workbench');
   assert.equal(coreVersion,pkg.version);
-  assert.equal(buildId,'20261215.1');
+  assert.equal(buildId,'20261221.1');
   assert.equal(launcher.includes('dm-gongfang'),true);
   assert.equal(launcher.includes('personal-dm-workbench'),true);
   assert.match(fs.readFileSync(path.join(root,'integration/server.js'),'utf8'),/DMWorkbench/);
@@ -52,7 +52,7 @@ test('身份接口与数据目录名',async t=>{
   t.after(()=>new Promise(resolve=>server.close(resolve)));
   const origin='http://127.0.0.1:'+server.address().port;
   const identity=await (await fetch(origin+'/api/identity')).json();
-  assert.deepEqual(identity,{app:'dm-gongfang',version:'0.4.0',build:'20261215.1'});
+  assert.deepEqual(identity,{app:'dm-gongfang',version:'0.4.1',build:'20261221.1'});
   const state=await (await fetch(origin+'/api/state')).json();
   assert.equal(state.status,'ready');
   assert.equal(fs.realpathSync.native(state.root),fs.realpathSync.native(options.defaultRoot));

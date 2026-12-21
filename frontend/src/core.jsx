@@ -2,11 +2,12 @@ import React,{useEffect,useState} from 'react';
 import {LedgerPanel} from './ledger.jsx';
 import {WorkflowPanel} from './workflow.jsx';
 import {WorkspacePane} from './workspace.jsx';
+import {QcPanel} from './qc.jsx';
 import {projectLabel} from './overview-data.js';
 import {Icon} from './icon.jsx';
 
 export function ProjectNav({id,section}){
-  const links=[['','项目概况'],['milestones','项目里程碑'],['finance','合同与开票'],['enrollment','入组进度'],['workspace','文件工作区']];
+  const links=[['','项目概况'],['milestones','项目里程碑'],['finance','合同与开票'],['enrollment','入组进度'],['qc','质控区'],['workspace','文件工作区']];
   return <div className="project-branches" role="group" aria-label="项目目录">{links.map(([slug,label])=><a key={slug} href={'#projects/'+id+(slug?'/'+slug:'')} aria-current={(section||'')===slug?'page':undefined}>{label}</a>)}</div>;
 }
 export function ProjectPanel({project,api,refresh,section,nodeId,workspaceOpen,closeWorkspace}){
@@ -49,6 +50,7 @@ export function ProjectPanel({project,api,refresh,section,nodeId,workspaceOpen,c
     </section>}
     {section==='milestones'&&<WorkflowPanel workflow={project.workflow} tasks={tasks} archived={archived} api={api} base={base} reload={reloadTasks} focusNode={section==='milestones'?nodeId:null}/>}
     {['finance','enrollment'].includes(section)&&<LedgerPanel key={section} project={project} api={api} initialTab={section} standalone onSaved={refresh}/>}
+    {section==='qc'&&<QcPanel project={project} api={api} archived={archived} />}
     {error&&<p role="alert" className="error">{error}</p>}
     <a className="text-link" href="#projects">返回项目列表</a>
   </div>;

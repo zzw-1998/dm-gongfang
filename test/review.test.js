@@ -40,12 +40,12 @@ test('六项固定任务、证据、逐次预检、CLI、显式保存和过程�
  assert.equal(requests,6);const baseInput={safety,task:'ds',version:ds.id,knowledge:[],connection:c,model:'fixture'};
  const blocked=await api(base+'preview',{...baseInput,task:'fmea',version:dirty.id});assert(blocked.blockers.some(m=>m.includes('敏感')));
  const cloud=(await api('connections/save',{name:'模拟云',model:'fixture',base:'https://demo.invalid/v1',key:'mock'})).id;
- const cb={...baseInput,connection:cloud};assert((await api(base+'preview',cb)).blockers.length>0);
+ const cb={...baseInput,connection:cloud};const unconfigured=await api(base+'preview',cb);assert.equal(unconfigured.blockers.length,0);assert(unconfigured.warnings.some(w=>w.includes('服务区域')));assert(unconfigured.warnings.some(w=>w.includes('项目外发')));
  await api('connections/save',{id:cloud,name:'模拟云',model:'fixture',base:'https://demo.invalid/v1',region:'测试区',allowProjectCloud:true});
  const cloudPeek=await api(base+'preview',cb);await assert.rejects(api(base+'run',{...cb,token:cloudPeek.token,confirm:true}),/逐次确认/);assert.equal(requests,6);
  override={findings:[{suggestion:'错误引用',refs:['OTHER']}]};await assert.rejects(api(base+'run',{...cb,token:cloudPeek.token,confirm:true,outbound:true}),/有效来源/);override=null;
  const local={...baseInput,connection:'local-cli'},cp=await api(base+'preview',local);
- assert.equal((await api(base+'run',{...local,token:cp.token,confirm:true,outbound:true})).final.findings[0].suggestion,'CLI 建议');
+ assert.equal((await api(base+'run',{...local,token:cp.token,confirm:true,outbound:true,acknowledgeWarnings:true})).final.findings[0].suggestion,'CLI 建议');
  const question={safety,task:'question',version:ds.id,knowledge:[],connection:c,model:'fixture',question:'测试问题 '+marker,history:[]};
  const firstQuestion=await api(base+'preview',question);
  assert(firstQuestion.rows.some(r=>r.fields.excerpt.includes('DEMOYN')));assert(firstQuestion.payloadPreview.includes(marker));
@@ -131,4 +131,79 @@ test('工作区对话的单次提醒、旧预览失效与最终结果保存',asy
  const xml=Buffer.from(unzipSync(await api(base+'/workspace/versions/'+saved.id,null,true))['word/document.xml']).toString();assert(xml.includes('核对后的正文 &amp; 附注'));
  function verify(dir){for(const e of fs.readdirSync(dir,{withFileTypes:true})){const p=path.join(dir,e.name);if(e.isDirectory())verify(p);else for(const text of [question,draft])assert(!fs.readFileSync(p).includes(Buffer.from(text)));}}
  verify(root);
+});
+
+test('方案A：去壳放行、红线硬拦、占位符替换、范围截取、宽松JSON与选填保存',async t=>{
+  const tmp=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'dm-plan-a-'))),root=path.join(tmp,'data'),software=path.join(tmp,'app');fs.mkdirSync(software);
+  let replyContent='',lastSent='';
+  const server=createServer({software,defaultRoot:root,settingsFile:path.join(tmp,'s.json'),override:'',crypt:v=>v,apiFetch:async(url,o)=>{
+    lastSent=JSON.parse(o.body).messages.at(-1).content;
+    return Response.json({choices:[{message:{content:replyContent}}]});
+  }});
+  server.listen(0,'127.0.0.1');await once(server,'listening');t.after(async()=>{await new Promise(r=>server.close(r));fs.rmSync(tmp,{recursive:true,force:true});});
+  const origin='http://127.0.0.1:'+server.address().port;
+  async function api(route,data,raw=false){
+    const f=data instanceof FormData,r=await fetch(origin+'/api/'+route,data?{method:'POST',headers:f?{origin}:{origin,'content-type':'application/json'},body:f?data:JSON.stringify(data)}:{});
+    if(!r.ok)throw Error((await r.json()).error);return raw?Buffer.from(await r.arrayBuffer()):r.json();
+  }
+  const p=(await api('projects',{code:'SYN-900',short_name:'示例简称',name:'合成方案全称测试'})).createdProjectId,base='projects/'+p+'/review/',ws='projects/'+p+'/workspace';
+  await api('projects/'+p+'/crf-aliases',{confirm:true,entries:[{term:'内部代号词',placeholder:'【已替换词】'}]});
+  const cloud=(await api('connections/save',{name:'未配区域云',model:'demo-m',base:'https://demo.invalid/v1',key:'k'})).id;
+  async function upload(name,kind,bytes){const f=new FormData();f.set('file',new Blob([bytes]),name);f.set('kind',kind);f.set('approved','yes');return api(ws+'/import',f);}
+  const w='xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  const rawDoc=Buffer.from(zipSync({
+    'word/document.xml':Buffer.from(`<w:document ${w}><w:body>
+      <w:p><w:r><w:t>可见字段：SYN-900 与 示例简称 及 合成方案全称测试 还有 内部代号词</w:t></w:r><w:del w:id="1"><w:r><w:delText>DELETED-SECRET</w:delText></w:r></w:del><w:r><w:rPr><w:vanish/></w:rPr><w:t>HIDDEN-SECRET</w:t></w:r></w:p>
+      <w:p><w:r><w:t>研究者姓名：________</w:t></w:r></w:p>
+      <w:p><w:r><w:t>受试者姓名：</w:t></w:r><w:fldSimple w:instr="PAGE"/></w:p>
+      <w:p><w:r><w:t>每组3例核对</w:t></w:r></w:p>
+    </w:body></w:document>`),
+    'docProps/core.xml':Buffer.from('<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:creator>AUTHOR-SECRET</dc:creator></cp:coreProperties>'),
+    'customXml/item1.xml':Buffer.from('<x>CUSTOMXML-SECRET</x>'),
+    'word/comments.xml':Buffer.from(`<w:comments ${w}><w:comment w:id="0"><w:p><w:r><w:t>COMMENT-SECRET</w:t></w:r></w:p></w:comment></w:comments>`),
+    'word/media/image1.png':Buffer.from('IMAGE-SECRET'),
+    'word/_rels/document.xml.rels':Buffer.from('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" TargetMode="External" Target="https://example.invalid/LINK-SECRET" Type="hyperlink"/></Relationships>')
+  }));
+  const doc=await upload('blank-crf.docx','已脱敏 CRF',rawDoc);
+  const req={task:'crf',version:doc.id,knowledge:[],connection:cloud,model:'demo-m',safety:{kind:'yellow'},maskIdentifiers:true};
+  const peek=await api(base+'preview',req);
+  assert.deepEqual(peek.blockers,[]);
+  assert(peek.warnings.some(m=>m.includes('已自动跳过原文件未发送的壳子信息')));
+  assert(!peek.warnings.some(m=>m.includes('本机登记的项目标识')||m.includes('词典中的原词')||m==='身份或联系方式'),JSON.stringify(peek.warnings));
+  assert.equal(peek.masked.enabled,true);assert.equal(peek.masked.count,4);
+  for(const secret of ['DELETED-SECRET','HIDDEN-SECRET','AUTHOR-SECRET','CUSTOMXML-SECRET','COMMENT-SECRET','IMAGE-SECRET','LINK-SECRET','SYN-900','示例简称','合成方案全称测试','内部代号词'])assert(!peek.payloadPreview.includes(secret),secret);
+  assert(peek.payloadPreview.includes('【项目编号】')&&peek.payloadPreview.includes('【项目简称】')&&peek.payloadPreview.includes('【项目名称】')&&peek.payloadPreview.includes('【已替换词】'));
+  await assert.rejects(api(base+'run',{...req,token:peek.token,confirm:true,outbound:true}),/仅本次/);
+  replyContent='好的，以下是建议：\n```json\n{"findings":[{"suggestion":"核对访视","refs":["A1"]}]}\n```';
+  const done=await api(base+'run',{...req,token:peek.token,confirm:true,outbound:true,acknowledgeWarnings:true});
+  assert.equal(done.final.findings[0].suggestion,'核对访视');
+  assert(!lastSent.includes('SYN-900'));
+  assert((await api(ws+'/versions/'+doc.id,null,true)).equals(rawDoc));
+  // 选填保存
+  const saved=await api(base+'save',{ticket:done.ticket,confirm:true});
+  assert.ok(saved.id);
+  await assert.rejects(api(base+'save',{ticket:done.ticket,confirm:true}),/无效/);
+  // 红线硬拦
+  const redTxt=await upload('red.txt','其他资料','姓名：测试某人');
+  const redPeek=await api(base+'preview',{task:'fmea',version:redTxt.id,knowledge:[],connection:cloud,model:'demo-m',safety:{kind:'yellow'}});
+  assert(redPeek.blockers.length>0);
+  await assert.rejects(api(base+'run',{task:'fmea',version:redTxt.id,knowledge:[],connection:cloud,model:'demo-m',safety:{kind:'yellow'},token:redPeek.token,confirm:true,outbound:true,acknowledgeWarnings:true}),/预检/);
+  const redCsv=await upload('rows.csv','其他资料','USUBJID,VISIT\nS001,V1');
+  const csvPeek=await api(base+'preview',{task:'fmea',version:redCsv.id,knowledge:[],connection:cloud,model:'demo-m',safety:{kind:'yellow'}});
+  assert(csvPeek.blockers.some(m=>m.includes('明细行')));
+  // 范围截取（超过 12 条）
+  const longText=Array.from({length:25},(_,i)=>`条目 ${i+1}：模拟内容 ${i+1}`).join('\n');
+  const longFile=await upload('long.txt','其他资料',longText);
+  const sliced=await api(base+'preview',{task:'fmea',version:longFile.id,knowledge:[],connection:cloud,model:'demo-m',range:{start:15,limit:10}});
+  assert.equal(sliced.rows.length,10);assert.equal(sliced.coverage.detectedRows,25);assert.equal(sliced.coverage.start,15);assert.equal(sliced.coverage.end,24);
+  assert(sliced.rows[0].fields.excerpt.includes('条目 15'));
+  // PDF 明确提示（单条）
+  const pdf=await upload('scan.pdf','其他资料','%PDF-1.4');
+  const pdfPeek=await api(base+'preview',{task:'fmea',version:pdf.id,knowledge:[],connection:cloud,model:'demo-m'});
+  assert.equal(pdfPeek.blockers.filter(m=>m.includes('PDF')).length,1);
+  assert.equal(pdfPeek.blockers.length,1);
+  // 垃圾非 JSON 仍报错
+  replyContent='这不是 JSON';
+  const badPeek=await api(base+'preview',req);
+  await assert.rejects(api(base+'run',{...req,token:badPeek.token,confirm:true,outbound:true,acknowledgeWarnings:true}),/有效 JSON/);
 });

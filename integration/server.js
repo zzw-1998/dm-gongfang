@@ -13,6 +13,7 @@ import {attestations,policyVersion} from './clinical-policy.js';
 import {knowledgeBatch} from './knowledge-batch.js';
 import {crfIntake,mappingDictionary} from './crf-intake.js';
 import {sopForms} from './sop-forms.js';
+import {qcZone} from './qc.js';
 import {library} from './files.js';
 import {knowledge} from './knowledge.js';
 import {projectFileExcerpt} from './knowledge-adapters.js';
@@ -51,6 +52,7 @@ export function createServer({software = appDir, settingsFile = path.join(proces
   const kb=library(store),workspace=projectWorkspace(store,workspaceOptions),catalog=componentCatalog(store,software,{...catalogOptions,workspace,plugins:{installRoot:path.join(path.dirname(defaultRoot),'plugin-programs'),...catalogOptions?.plugins}});
   const batches=knowledgeBatch(store,kb,index);
   const forms=sopForms(store,kb,workspace,path.join(path.dirname(settingsFile),'form-layouts.json'));
+  const qc=qcZone(store);
   const dist = frontendRoot?path.resolve(frontendRoot):path.join(software,'dist');
   const review=fixedReviews(store,workspace,index,services,{...reviewOptions,sourceBytes:kb.bytes});
   const mcp=mcpBridge(store,workspace,index,catalog,kb);
@@ -103,13 +105,16 @@ export function createServer({software = appDir, settingsFile = path.join(proces
       const aliases=pathname.match(/^\/api\/projects\/([\w-]+)\/crf-aliases$/);
       if(req.method==='GET'&&aliases)return json(200,mappingDictionary(store,aliases[1]));
       const formRoute=pathname.match(/^\/api\/projects\/([\w-]+)\/forms(?:\/(preview|export))?$/);
+      const qcRoute=pathname.match(/^\/api\/projects\/([\w-]+)\/qc(?:\/([a-z-]+))?$/);
       if(req.method==='GET'&&formRoute&&!formRoute[2])return json(200,forms.list(formRoute[1]));
+      if(req.method==='GET'&&qcRoute&&!qcRoute[2])return json(200,qc.list(qcRoute[1]));
       if (req.method==='POST') {
         if (req.headers.origin!=='http://'+host) return json(403,{error:'请从本机 DM 工坊执行操作。'});
         if(['preview','commit'].some(op=>pathname==='/api/library/batch/'+op))return json(200,await batches.fileAction(req,pathname.endsWith('/commit')));
         const intake=pathname.match(/^\/api\/projects\/([\w-]+)\/crf-intake\/(preview|export)$/);
         if(intake)return json(200,await crfIntake(store,workspace,catalog,intake[1],intake[2],req));
         if(formRoute?.[2])return json(200,await forms.handle(formRoute[1],formRoute[2],req));
+        if(qcRoute?.[2]==='parse-docx')return json(200,await qc.parseDocx(qcRoute[1],req));
         if(pathname==='/api/library/upload')return json(201,await kb.upload(req));
         if(pathname==='/api/catalog/install-local')return json(201,await catalog.installLocal(req));
         if(space?.[2]==='import'&&!space[3])return json(201,await workspace.upload(space[1],req));
@@ -117,9 +122,15 @@ export function createServer({software = appDir, settingsFile = path.join(proces
         if(req.headers['content-type']?.split(';')[0]!=='application/json')return json(415,{error:'不支持的请求格式。'});
         let body='', size=0;
         req.setEncoding('utf8');
-        const limit=pathname.endsWith('/review/chat-save')?192*1024:pathname==='/api/workflow-packs/import'?1024*1024:['preview-steps','import-steps'].includes(projectRoute?.[2])?8*1024*1024:65536;
+        const limit=pathname.endsWith('/review/chat-save')?192*1024:pathname==='/api/workflow-packs/import'?1024*1024:['preview-steps','import-steps'].includes(projectRoute?.[2])?8*1024*1024:qcRoute?.[2]==='import-items'?4*1024*1024:qcRoute?.[2]==='parse-text'?1024*1024:65536;
         for await (const chunk of req) {size+=Buffer.byteLength(chunk);if(size>limit) return json(413,{error:'输入过长。'});body+=chunk;}
         const input=JSON.parse(body||'{}');
+        if(qcRoute?.[2]){
+          const [,project,action]=qcRoute;
+          const run={'save-topic':()=>qc.saveTopic(project,input),'delete-topic':()=>qc.deleteTopic(project,input),'save-round':()=>qc.saveRound(project,input),'save-slice':()=>qc.saveSlice(project,input),'delete-slice':()=>qc.deleteSlice(project,input),'parse-text':()=>qc.parseText(project,input),'import-items':()=>qc.importItems(project,input),'save-item':()=>qc.saveItem(project,input),'batch-status':()=>qc.batchStatus(project,input),'delete-item':()=>qc.deleteItem(project,input)}[action];
+          if(!run)return json(404,{error:'未找到操作。'});
+          return json(200,run());
+        }
         const launch=pathname.match(/^\/api\/local-desks\/([a-z0-9-]{1,64})\/open$/);
         if(launch){if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length)return json(400,{error:'打开扩展台仅接受已登记的程序标识。'});return json(200,await desks.open(launch[1]));}
         if(aliases)return json(200,mappingDictionary(store,aliases[1],input));
