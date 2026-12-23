@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {archiveEntries} from './plugin-archive.js';
 import {zipSync} from './knowledge-codecs.js';
 import {multipart} from './files.js';
+import {readFormFiles} from './components.js';
 
 function userLayouts(filename) {
   try {
@@ -229,13 +230,20 @@ export function fillForm(layout,bytes,values,selected){
   }
   return {bytes:Buffer.from(zipSync(output,{level:6,mtime:new Date(2000,0,1)})),changes};
 }
-export function sopForms(store,kb,workspace,layoutFile){
+export function sopForms(store,kb,workspace,layoutSource){
+  const layoutFile=typeof layoutSource==='string'||layoutSource==null?layoutSource||'':layoutSource.layoutFile||'';
+  const componentsDir=layoutSource&&typeof layoutSource==='object'?layoutSource.componentsDir||'':'';
+  function layouts(){
+    const files=componentsDir?readFormFiles(componentsDir).items:[];
+    const seen=new Set(files.map(item=>item.id));
+    return [...files,...userLayouts(layoutFile).filter(item=>!seen.has(item.id))];
+  }
   function list(project){
     const library=kb.list().filter(file=>!file.project_id||file.project_id===project);
-    return userLayouts(layoutFile).filter(layout=>layout.disabled!==true).map(layout=>({id:layout.id,name:layout.name,ext:layout.ext,fields:fields(layout),options:options(layout),inputs:customInputs(layout),source:library.find(file=>file.sha===layout.sha)?.id||''}));
+    return layouts().filter(layout=>layout.disabled!==true).map(layout=>({id:layout.id,name:layout.name,ext:layout.ext,fields:fields(layout),options:options(layout),inputs:customInputs(layout),source:library.find(file=>file.sha===layout.sha)?.id||''}));
   }
   async function handle(project,action,req){
-    const root=store.activeRoot(),form=await multipart(req),layout=userLayouts(layoutFile).find(item=>item.id===form.get('template'));
+    const root=store.activeRoot(),form=await multipart(req),layout=layouts().find(item=>item.id===form.get('template'));
     if(!layout||layout.disabled===true||root!==store.activeRoot())throw Error('模板或项目位置已变更。');
     const projectRecord=store.state().projects.find(item=>item.id===project&&item.status!=='archived');
     if(!projectRecord)throw Error('请选择可编辑的项目。');

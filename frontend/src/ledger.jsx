@@ -1,6 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {DateField} from './date-field.jsx';
 import {Icon} from './icon.jsx';
+import {useUiFeedback} from './ui-feedback.jsx';
 
 const money=n=>new Intl.NumberFormat('zh-CN',{style:'currency',currency:'CNY'}).format(n/100);
 const missing=n=>n??'—';
@@ -13,6 +14,7 @@ function Table({headers,rows}){
   return rows.length?<div className="table-scroll"><table><thead><tr>{headers.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map(({id,cells})=><tr key={id}>{cells.map((cell,i)=><td key={i}>{cell}</td>)}</tr>)}</tbody></table></div>:<div className="quiet-empty"><span className="quiet-mark"><Icon name="fileText" size={20}/></span><p>暂无记录</p></div>;
 }
 export function LedgerPanel({project,api,initialTab,standalone=false,onSaved}){
+  const {toast}=useUiFeedback();
   const [data,setData]=useState(null),[tab,setTab]=useState(initialTab||'finance'),[form,setForm]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
   const base='projects/'+project.id+'/';
   const panel=useRef(null),ready=!!data;
@@ -30,7 +32,7 @@ export function LedgerPanel({project,api,initialTab,standalone=false,onSaved}){
   }
   async function save(e){
     e.preventDefault();setBusy(true);setError('');
-    try{await api(base+'save-'+form.type,{...form.values,id:form.id});setData(await api(base+'ledger'));setForm(null);await onSaved?.();}
+    try{await api(base+'save-'+form.type,{...form.values,id:form.id});setData(await api(base+'ledger'));setForm(null);await onSaved?.();toast('已保存台账记录');}
     catch(ex){setError(ex.message);}finally{setBusy(false);}
   }
   const button=(type,row)=>writable?<button className="text-link" onClick={()=>edit(type,row)}>编辑</button>:null;

@@ -87,6 +87,7 @@ function ItemDialog({item,slices,onClose,onSubmit}){
   </form></QcDialog>;
 }
 function ImportDialog({api,base,topic,roundNo,onClose,onSaved}){
+  const {toast}=useUiFeedback();
   const rounds=topic.rounds,slices=topic.slices;
   const [roundChoice,setRound]=useState(String(roundNo||rounds.at(-1)?.round_no||1)),[sliceChoice,setSlice]=useState(''),[tab,setTab]=useState('word');
   const [wordRows,setWord]=useState([]),[notes,setNotes]=useState([]),[paste,setPaste]=useState(''),[pasteReporter,setPasteReporter]=useState(''),[pasteRows,setPasteRows]=useState([]),[pasteHint,setPasteHint]=useState('');
@@ -125,12 +126,14 @@ function ImportDialog({api,base,topic,roundNo,onClose,onSaved}){
     if(!items.length)return;
     setBusy(true);setError('');
     try{
-      onSaved(await api(base+'import-items',{topicId:topic.id,roundNo:Number(roundChoice),slice:sliceChoice,items:items.map(row=>({location:row.location,quote:row.quote||'',reporter:row.reporter||'',source:row.source,sourceFile:row.sourceFile||'',description:row.description.trim(),replies:row.replies||'',status:'待处理',note:'',fingerprint:row.fingerprint||''}))}));
+      const next=await api(base+'import-items',{topicId:topic.id,roundNo:Number(roundChoice),slice:sliceChoice,items:items.map(row=>({location:row.location,quote:row.quote||'',reporter:row.reporter||'',source:row.source,sourceFile:row.sourceFile||'',description:row.description.trim(),replies:row.replies||'',status:'待处理',note:'',fingerprint:row.fingerprint||''}))});
+      toast('已导入 '+items.length+' 条意见');
+      onSaved(next);
     }catch(err){setError(err.message);setBusy(false);}
   }
   async function addManual(e){
     e.preventDefault();setBusy(true);setError('');
-    try{onSaved(await api(base+'save-item',{topicId:topic.id,roundNo:Number(roundChoice),slice:sliceChoice,location:manual.location,reporter:manual.reporter,description:manual.description,status:manual.status,note:''}));}
+    try{const next=await api(base+'save-item',{topicId:topic.id,roundNo:Number(roundChoice),slice:sliceChoice,location:manual.location,reporter:manual.reporter,description:manual.description,status:manual.status,note:''});toast('已保存条目');onSaved(next);}
     catch(err){setError(err.message);setBusy(false);}
   }
   const wordPicked=chosen(wordRows).length,pastePicked=chosen(pasteRows).length;
@@ -173,7 +176,7 @@ function ImportDialog({api,base,topic,roundNo,onClose,onSaved}){
 }
 
 export function QcPanel({project,api,archived}){
-  const {confirm}=useUiFeedback();
+  const {confirm,toast}=useUiFeedback();
   const base='projects/'+project.id+'/qc';
   const [data,setData]=useState(null),[topicId,setTopicId]=useState(''),[roundNo,setRoundNo]=useState(null),[error,setError]=useState('');
   const [filter,setFilter]=useState('全部'),[query,setQuery]=useState(''),[reporter,setReporter]=useState(''),[sliceFilter,setSliceFilter]=useState(''),[roundFilter,setRoundFilter]=useState('');
@@ -222,6 +225,7 @@ export function QcPanel({project,api,archived}){
     setError('');
     try{
       adopt(await api(base+'/save-item',{id:item.id,status}));
+      toast('已更新状态');
       setStatusNote(openOnly&&closedStatus.has(status)?`${item.code} 已标记为${status}，可取消勾选「只看未闭环」找回。`:'');
     }catch(err){setError(err.message);}
   }
@@ -231,11 +235,12 @@ export function QcPanel({project,api,archived}){
     await run(async()=>{
       const next=await api(base+'/delete-'+kind,{id});
       adopt(next);
-      if(kind==='topic')setTopicId(next.topics[0]?.id||'');
+      if(kind==='topic'){setTopicId(next.topics[0]?.id||'');toast('已删除质控主题');}
+      if(kind==='item')toast('已删除条目');
     });
   }
   if(!data)return <section className="card qc-panel"><p role="status">{error||'正在读取质控记录…'}</p></section>;
-  if(!topic)return <section className="card qc-panel qc-empty">{error&&<p className="error" role="alert">{error}</p>}<span className="quiet-mark"><Icon name="fileText" size={20}/></span><h2>还没有质控记录</h2><p>用于汇总线下 Word 批注与文字意见，仅保存在本机，不改动原文档。</p>{!archived&&<button type="button" className="button primary" onClick={()=>setEditor({type:'topic'})}>+ 新建质控主题</button>}{editor?.type==='topic'&&<TopicDialog initial={editor.topic} onClose={()=>setEditor(null)} onSubmit={async input=>{const next=await api(base+'/save-topic',input);adopt(next);setTopicId(next.id);setEditor(null);}}/>}</section>;
+  if(!topic)return <section className="card qc-panel qc-empty">{error&&<p className="error" role="alert">{error}</p>}<span className="quiet-mark"><Icon name="fileText" size={20}/></span><h2>还没有质控记录</h2><p>用于汇总线下 Word 批注与文字意见，仅保存在本机，不改动原文档。</p>{!archived&&<button type="button" className="button primary" onClick={()=>setEditor({type:'topic'})}>+ 新建质控主题</button>}{editor?.type==='topic'&&<TopicDialog initial={editor.topic} onClose={()=>setEditor(null)} onSubmit={async input=>{const next=await api(base+'/save-topic',input);adopt(next);setTopicId(next.id);setEditor(null);toast('已保存质控主题');}}/>}</section>;
   const submitted=topic.slices.filter(slice=>slice.status==='已提交').length;
   return <div className="qc-panel">
     {error&&<p className="error" role="alert">{error}</p>}
@@ -258,7 +263,7 @@ export function QcPanel({project,api,archived}){
     <details className="qc-slices-card">
       <summary><span>分工（{topic.slices.length}）{submitted>0?' · 已提交 '+submitted:''}</span></summary>
       <div className="qc-slice-body">
-        {topic.slices.length?<div className="qc-table-wrap"><table className="qc-table qc-slice-table"><thead><tr><th>切片名称</th><th>主责人</th><th>进度</th><th>备注</th><th>操作</th></tr></thead><tbody>{topic.slices.map(slice=><tr key={slice.id}><td>{slice.name}</td><td>{slice.owner||'—'}</td><td><select aria-label={slice.name+'进度'} className="qc-status" data-status={slice.status} value={slice.status} disabled={archived||busy} onChange={e=>run(()=>api(base+'/save-slice',{id:slice.id,topicId:topic.id,name:slice.name,owner:slice.owner,status:e.target.value,note:slice.note}).then(adopt))}>{sliceStatuses.map(status=><option key={status}>{status}</option>)}</select></td><td>{slice.note||'—'}</td><td className="qc-ops">{!archived&&<><button type="button" className="text-link" onClick={()=>setEditor({type:'slice',slice})}>编辑</button><button type="button" className="text-link qc-danger" onClick={()=>remove('slice',slice.id,{title:'删除分工',message:'删除切片「'+slice.name+'」？已导入条目仍会保留。',danger:true,confirmText:'删除'})}>删除</button></>}</td></tr>)}</tbody></table></div>:<p className="qc-hint">尚未添加分工。</p>}
+        {topic.slices.length?<div className="qc-table-wrap"><table className="qc-table qc-slice-table"><thead><tr><th>切片名称</th><th>主责人</th><th>进度</th><th>备注</th><th>操作</th></tr></thead><tbody>{topic.slices.map(slice=><tr key={slice.id}><td>{slice.name}</td><td>{slice.owner||'—'}</td><td><select aria-label={slice.name+'进度'} className="qc-status" data-status={slice.status} value={slice.status} disabled={archived||busy} onChange={e=>run(async()=>{adopt(await api(base+'/save-slice',{id:slice.id,topicId:topic.id,name:slice.name,owner:slice.owner,status:e.target.value,note:slice.note}));toast('已更新分工');})}>{sliceStatuses.map(status=><option key={status}>{status}</option>)}</select></td><td>{slice.note||'—'}</td><td className="qc-ops">{!archived&&<><button type="button" className="text-link" onClick={()=>setEditor({type:'slice',slice})}>编辑</button><button type="button" className="text-link qc-danger" onClick={()=>remove('slice',slice.id,{title:'删除分工',message:'删除切片「'+slice.name+'」？已导入条目仍会保留。',danger:true,confirmText:'删除'})}>删除</button></>}</td></tr>)}</tbody></table></div>:<p className="qc-hint">尚未添加分工。</p>}
         {!archived&&<button type="button" className="button secondary qc-mini" onClick={()=>setEditor({type:'slice'})}>+ 添加分工</button>}
       </div>
     </details>
@@ -273,13 +278,13 @@ export function QcPanel({project,api,archived}){
         <label className="qc-check"><input type="checkbox" checked={openOnly} onChange={e=>{setOpenOnly(e.target.checked);if(!e.target.checked){setNotice('');setStatusNote('');}}}/>只看未闭环</label>
       </div>
       {statusNote&&<p className="qc-notice" role="status">{statusNote}</p>}
-      {!archived&&selected.size>0&&<div className="qc-batch"><span>已选 {selected.size} 条</span><select aria-label="批量状态" className="qc-compact" value={batch} onChange={e=>setBatch(e.target.value)}>{itemStatuses.map(status=><option key={status}>{status}</option>)}</select><button type="button" className="button primary qc-mini" disabled={busy} onClick={()=>run(async()=>{adopt(await api(base+'/batch-status',{ids:[...selected],status:batch,topicId:topic.id}));setSelected(new Set());})}>批量更新</button><button type="button" className="button secondary qc-mini" onClick={()=>setSelected(new Set())}>取消选择</button></div>}
+      {!archived&&selected.size>0&&<div className="qc-batch"><span>已选 {selected.size} 条</span><select aria-label="批量状态" className="qc-compact" value={batch} onChange={e=>setBatch(e.target.value)}>{itemStatuses.map(status=><option key={status}>{status}</option>)}</select><button type="button" className="button primary qc-mini" disabled={busy} onClick={()=>run(async()=>{const ids=[...selected];adopt(await api(base+'/batch-status',{ids,status:batch,topicId:topic.id}));setSelected(new Set());toast('已批量更新 '+ids.length+' 条状态');})}>批量更新</button><button type="button" className="button secondary qc-mini" onClick={()=>setSelected(new Set())}>取消选择</button></div>}
       {visible.length?<div className="qc-table-wrap"><table className="qc-table"><thead><tr>{!archived&&<th className="qc-checkcol"><input type="checkbox" checked={allPicked} aria-label="选择当前条目" onChange={()=>setSelected(prev=>{const next=new Set(prev);if(allPicked)visibleIds.forEach(id=>next.delete(id));else visibleIds.forEach(id=>next.add(id));return next;})}/></th>}<th>编号</th><th>位置</th><th>提出人 / 来源</th><th>描述</th><th>状态</th>{!archived&&<th>操作</th>}</tr></thead><tbody>{visible.map(item=><tr key={item.id}>{!archived&&<td><input type="checkbox" checked={selected.has(item.id)} aria-label={'选择 '+item.code} onChange={()=>setSelected(prev=>{const next=new Set(prev);if(next.has(item.id))next.delete(item.id);else next.add(item.id);return next;})}/></td>}<td><div className="qc-code">{item.code}</div><small className="qc-round-tag">R{item.round_no}</small></td><td><div className="qc-loc">{(item.location||item.slice)?<div className="qc-loc-line">{item.location&&<span>{item.location}</span>}{item.slice&&item.slice!==item.location&&<span className="qc-pill">{item.slice}</span>}</div>:null}<Quote text={item.quote}/>{!item.location&&!item.slice&&!item.quote&&'—'}</div></td><td><div>{item.reporter||'未署名'}</div><small className="qc-source" title={item.source==='Word批注'&&item.source_file?item.source_file:undefined}>{item.source}</small></td><td><div className="qc-desc">{item.description}</div>{item.replies&&<div className="qc-replies">回复：{item.replies}</div>}{item.note&&<div className="qc-note">备注：{item.note}</div>}</td><td><select aria-label={item.code+'状态'} className="qc-status" data-status={item.status} value={item.status} disabled={archived} onChange={e=>changeStatus(item,e.target.value)}>{itemStatuses.map(status=><option key={status}>{status}</option>)}</select></td>{!archived&&<td className="qc-ops"><button type="button" className="text-link" onClick={()=>setEditor({type:'item',item})}>编辑</button><button type="button" className="text-link qc-danger" onClick={()=>remove('item',item.id,{title:'删除条目',message:'删除 '+item.code+'？此操作不可恢复。',danger:true,confirmText:'删除'})}>删除</button></td>}</tr>)}</tbody></table></div>:<div className="qc-empty quiet"><span className="quiet-mark"><Icon name="search" size={20}/></span><p>{items.length?'当前筛选下没有条目。':'还没有质控条目，可导入 Word 批注或粘贴文字意见。'}</p></div>}
     </section>
-    {editor?.type==='topic'&&<TopicDialog initial={editor.topic} onClose={()=>setEditor(null)} onSubmit={async input=>{const next=await api(base+'/save-topic',input);adopt(next);setTopicId(next.id);setEditor(null);}}/>}
-    {editor?.type==='round'&&<RoundDialog round={editor.round} versions={data.fileVersions} onClose={()=>setEditor(null)} onSubmit={async input=>{const creating=!input.id;const next=await api(base+'/save-round',{...input,topicId:topic.id});adopt(next);if(creating){setRoundNo(next.round_no);if(next.round_no>1){setOpenOnly(true);const hidden=(next.topics.find(item=>item.id===topic.id)?.items||[]).filter(item=>closedStatus.has(item.status)).length;setNotice(`已开启 R${next.round_no}，默认仅显示未闭环条目（已隐藏 ${hidden} 条已处理/不采纳），可取消勾选查看全部。`);}}setEditor(null);}}/>}
-    {editor?.type==='slice'&&<SliceDialog slice={editor.slice} onClose={()=>setEditor(null)} onSubmit={async input=>{adopt(await api(base+'/save-slice',{...input,topicId:topic.id}));setEditor(null);}}/>}
-    {editor?.type==='item'&&<ItemDialog item={editor.item} slices={topic.slices} onClose={()=>setEditor(null)} onSubmit={async input=>{adopt(await api(base+'/save-item',input));setEditor(null);}}/>}
+    {editor?.type==='topic'&&<TopicDialog initial={editor.topic} onClose={()=>setEditor(null)} onSubmit={async input=>{const next=await api(base+'/save-topic',input);adopt(next);setTopicId(next.id);setEditor(null);toast('已保存质控主题');}}/>}
+    {editor?.type==='round'&&<RoundDialog round={editor.round} versions={data.fileVersions} onClose={()=>setEditor(null)} onSubmit={async input=>{const creating=!input.id;const next=await api(base+'/save-round',{...input,topicId:topic.id});adopt(next);if(creating){setRoundNo(next.round_no);if(next.round_no>1){setOpenOnly(true);const hidden=(next.topics.find(item=>item.id===topic.id)?.items||[]).filter(item=>closedStatus.has(item.status)).length;setNotice(`已开启 R${next.round_no}，默认仅显示未闭环条目（已隐藏 ${hidden} 条已处理/不采纳），可取消勾选查看全部。`);}}toast(creating?'已创建新轮次':'已保存轮次');setEditor(null);}}/>}
+    {editor?.type==='slice'&&<SliceDialog slice={editor.slice} onClose={()=>setEditor(null)} onSubmit={async input=>{adopt(await api(base+'/save-slice',{...input,topicId:topic.id}));toast('已更新分工');setEditor(null);}}/>}
+    {editor?.type==='item'&&<ItemDialog item={editor.item} slices={topic.slices} onClose={()=>setEditor(null)} onSubmit={async input=>{adopt(await api(base+'/save-item',input));toast('已保存条目');setEditor(null);}}/>}
     {editor?.type==='import'&&<ImportDialog api={api} base={base+'/'} topic={topic} roundNo={current?.round_no} onClose={()=>setEditor(null)} onSaved={next=>{adopt(next);setEditor(null);}}/>}
   </div>;
 }

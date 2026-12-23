@@ -100,6 +100,8 @@ internal static class Launcher {
         if (args.Length != 0 && !check) return 2;
         try {
             string root = AppDomain.CurrentDomain.BaseDirectory;
+            bool layered = File.Exists(At(root, @"app\integration\server.js"));
+            string software = layered ? At(root, "app") : root;
             int port;
             if (!int.TryParse(Environment.GetEnvironmentVariable("DM_WORKBENCH_PORT") ?? "3026", out port) || port < 1 || port > 65535)
                 throw new Exception("端口设置无效。");
@@ -108,12 +110,13 @@ internal static class Launcher {
                 var probe = new TcpListener(IPAddress.Loopback, port);
                 try { probe.Start(); } catch (SocketException) { throw new Exception("端口已被其他程序占用。可设置 DM_WORKBENCH_PORT 后重试。"); }
                 finally { probe.Stop(); }
-                if (!File.Exists(At(root, @"dist\index.html"))) throw new Exception("请先按 README 构建界面。");
+                if (!File.Exists(At(software, @"dist\index.html"))) throw new Exception("请先按 README 构建界面。");
                 string node = Environment.GetEnvironmentVariable("DM_WORKBENCH_NODE");
                 if (String.IsNullOrWhiteSpace(node))
-                    node = File.Exists(At(root, @"runtime\node.exe")) ? At(root, @"runtime\node.exe") : "node.exe";
-                var start = new ProcessStartInfo(node, "integration/server.js") {WorkingDirectory=root, UseShellExecute=false, CreateNoWindow=true};
+                    node = File.Exists(At(software, @"runtime\node.exe")) ? At(software, @"runtime\node.exe") : "node.exe";
+                var start = new ProcessStartInfo(node, "integration/server.js") {WorkingDirectory=software, UseShellExecute=false, CreateNoWindow=true};
                 start.EnvironmentVariables["DM_WORKBENCH_PORT"] = port.ToString();
+                if (layered) start.EnvironmentVariables["DM_WORKBENCH_HOME"] = root.TrimEnd('\\', '/');
                 using (var child = Process.Start(start)) {
                     for (int i=0; i<60 && !IsReady(url); i++) { if(child.HasExited) break; Thread.Sleep(100); }
                     if (!IsReady(url)) throw new Exception("服务未能启动。请检查 Node 版本和端口，或从终端运行 npm start 查看提示。");

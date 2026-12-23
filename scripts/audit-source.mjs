@@ -26,6 +26,7 @@ for(const name of ['integration/local-desks.js','frontend/src/local-desks.jsx','
 for(const name of ['frontend/src/roster-prep.jsx','frontend/src/roster-match.js','frontend/src/roster-xlsx.js','test/roster-prep.test.js'])allowed.add(name);
 allowed.add('frontend/src/ui-feedback.jsx');
 for(const name of ['integration/qc.js','frontend/src/qc.jsx','test/qc.test.js'])allowed.add(name);
+for(const name of ['integration/layout.js','integration/components.js','test/layout.test.js'])allowed.add(name);
 for(const shot of ['01-overview.png','02-milestones.png','03-ai-guardrail.png','04-draft-review.png','05-knowledge-base.png','06-addons.png'])allowed.add('docs/screenshots/'+shot);
 const images=new Map([
   ['frontend/public/zongzi.png',['d6393756b83afdc1cde888c0f66dce6360e449bf4d736fb92c153c8187bede61','24bdac422c767d3bbc05e2e3b12b27189c00d3a5cb2e2e8aa909055182b858cf','ad5586b265ac61ad7828eb672dea8ceac8021a01b24ecda96cf2a91f5541be4c']],

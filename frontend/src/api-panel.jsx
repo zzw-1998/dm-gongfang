@@ -11,7 +11,7 @@ export function ApiPanel({api,project,embedded=false,manageOnly=false,onProfiles
   const [form,setForm]=useState(null),[model,setModel]=useState('');
   const [prompt,setPrompt]=useState(''),[reply,setReply]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
   const {safety,setSafety,checks}=useSafety(api),[preview,setPreview]=useState(null);
-  const {confirm}=useUiFeedback();
+  const {confirm,toast}=useUiFeedback();
   const profile=profiles.find(item=>item.id===id);
   function activate(p){setPreview(null);setSafety({});select(p?.id||'');setModel(p?.model||'');setReply('');setError('');}
   function accept(result,selected){setProfiles(result.profiles);setPresets(result.presets);activate(result.profiles.find(p=>p.id===selected)||result.profiles[0]);}
@@ -22,7 +22,7 @@ export function ApiPanel({api,project,embedded=false,manageOnly=false,onProfiles
   return <div className="api-layout">
     {project&&!embedded&&<a className="text-link" href={'#projects/'+project.id}>‹ 返回 {projectLabel(project)}</a>}
     <section className="card"><div className="section-head"><h2>模型连接</h2><button className="button secondary" disabled={busy} onClick={add}>添加连接</button></div>
-      {form?<form className="stack" onSubmit={e=>{e.preventDefault();run(async()=>{const r=await api('connections/save',form);accept(r,r.id);setForm(null);onProfilesChanged?.();});}}>
+      {form?<form className="stack record-form" onSubmit={e=>{e.preventDefault();run(async()=>{const r=await api('connections/save',form);accept(r,r.id);setForm(null);onProfilesChanged?.();toast('已保存模型连接');});}}>
         <label>厂商预设<select defaultValue="" onChange={e=>{const n=e.target.value;if(n)setForm({...blank,id:form.id,name:n,base:presets[n]});}}><option value="">自定义兼容接口</option>{Object.keys(presets).map(n=><option key={n}>{n}</option>)}</select></label>
         <label>连接名称<input required maxLength={80} value={form.name} onChange={e=>update('name',e.target.value)}/></label>
         <label>API 基础地址<input required type="url" value={form.base} onChange={e=>update('base',e.target.value)}/></label>
@@ -37,7 +37,7 @@ export function ApiPanel({api,project,embedded=false,manageOnly=false,onProfiles
       </form>:!profile?<div className="quiet-empty"><span className="quiet-mark"><Icon name="layers" size={20}/></span><p>暂无连接</p><small>添加连接后即可预检并发送。</small></div>:<div className="stack">
         <label>当前连接<select value={id} disabled={busy} onChange={e=>activate(profiles.find(p=>p.id===e.target.value))}>{profiles.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
         <p className="endpoint">{profile.base} · {profile.proxy||'直连'}</p><div className="actions"><button className="button secondary" disabled={busy} onClick={()=>setForm({...profile,key:''})}>编辑连接</button>
-        <button className="text-link" disabled={busy} onClick={async()=>{if(await confirm({title:'移除连接',message:'移除此连接及其已保存的密钥？',danger:true}))run(async()=>{accept(await api('connections/remove',{id}));onProfilesChanged?.();});}}>移除连接</button></div></div>}
+        <button className="text-link" disabled={busy} onClick={async()=>{if(await confirm({title:'移除连接',message:'移除此连接及其已保存的密钥？',danger:true}))run(async()=>{accept(await api('connections/remove',{id}));onProfilesChanged?.();toast('已移除模型连接');});}}>移除连接</button></div></div>}
     </section>
     {profile&&!form&&!manageOnly&&<section className="card stack"><h2>发送请求</h2>
       <ModelPicker api={api} profile={profile} value={model} onChange={v=>{setPreview(null);setModel(v);}} disabled={busy}/>

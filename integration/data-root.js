@@ -22,7 +22,7 @@ function inside(child, parent) {
   return relative === '' || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep));
 }
 
-export function createStore({software, settingsFile, defaultRoot, override}) {
+export function createStore({software, settingsFile, defaultRoot, override, componentsDir=''}) {
   const softwarePath = physicalPath(software);
   function checked(input) {
     if (typeof input !== 'string' || !path.isAbsolute(input.trim())) throw Error('请输入完整的文件夹路径。');
@@ -153,7 +153,7 @@ export function createStore({software, settingsFile, defaultRoot, override}) {
         db.prepare('INSERT INTO projects VALUES(?,?,?)').run(id,name,new Date().toISOString());
         if(typeof input!=='string')identify(db,id,input);
         prepareTasks(db);
-        if(input?.preset)applyWorkflow(db,id,input);else{seedTasks(db,id);seedSteps(db,id);}
+        if(input?.preset)applyWorkflow(db,id,input,componentsDir);else{seedTasks(db,id);seedSteps(db,id);}
         db.exec('COMMIT');
       } catch (error) { if(db.isTransaction)db.exec('ROLLBACK');fs.rmdirSync(directory);throw error; }
     }, false);
@@ -182,7 +182,7 @@ export function createStore({software, settingsFile, defaultRoot, override}) {
             db.prepare('INSERT OR REPLACE INTO project_details VALUES(?,?,?)').run(id,input.notes,detail.status);
           } else if(action==='seed-tasks') {seedTasks(db,id);seedSteps(db,id);}
           else if(['save-step','toggle-step','next-step-round','save-child','toggle-child'].includes(action))saveStep(db,id,input,action);
-          else if(action==='apply-workflow')result=applyWorkflow(db,id,input);
+          else if(action==='apply-workflow')result=applyWorkflow(db,id,input,componentsDir);
           else if(action==='arrange-workflow')arrangeWorkflow(db,id,input);
           else if(action==='import-steps')result=importSteps(db,id,input,true);
           else if(['save-contract','save-invoice','save-center'].includes(action)) {saveLedger(db,id,action,input);}

@@ -114,8 +114,8 @@ function saveOrder(db,ids){
   const write=db.prepare('INSERT OR REPLACE INTO workflow_order VALUES(?,?)');
   ids.forEach((id,i)=>write.run(id,i));
 }
-export function applyWorkflow(db,project,input){
-  const p=input.preset==='basic'?{id:'basic',name:'通用四节点',version:'1',rows:basicRows}:workflowPacks(db).find(p=>p.id===input.preset&&p.enabled);
+export function applyWorkflow(db,project,input,componentsDir=''){
+  const p=input.preset==='basic'?{id:'basic',name:'通用四节点',version:'1',rows:basicRows}:workflowPacks(db,componentsDir).find(p=>p.id===input.preset&&p.enabled);
   if(!p||input.presetVersion!==p.version)throw Error('流程包已停用或更新，请重新选择。');
   const indexes=input.selected??p.rows.map((_,i)=>i);
   if(!Array.isArray(indexes)||!indexes.length||indexes.some(i=>!Number.isInteger(i)||!p.rows[i])||new Set(indexes).size!==indexes.length)throw Error('请选择有效的流程步骤。');

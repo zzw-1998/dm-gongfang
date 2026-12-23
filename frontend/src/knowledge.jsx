@@ -1,8 +1,10 @@
 import {projectLabel} from './overview-data.js';
 import React,{useEffect,useRef,useState} from 'react';
 import {Icon} from './icon.jsx';
+import {useUiFeedback} from './ui-feedback.jsx';
 
 export function IndexEditor({api,file,onClose,onUpdate}){
+  const {toast}=useUiFeedback();
   const dialogRef=useRef(null);
   const [preview,show]=useState(null),[meta,edit]=useState(null),[checked,check]=useState(false),[error,fail]=useState(''),[busy,wait]=useState(false);
   const base='library/'+file.id+'/';
@@ -12,7 +14,7 @@ export function IndexEditor({api,file,onClose,onUpdate}){
   function field(key,value){edit(m=>({...m,[key]:value,...(key==='adapter'?{zone:preview.options.zones[value]}:{})}));check(false);}
   async function save(e){
     e.preventDefault();fail('');wait(true);
-    try{const r=await api(base+'confirm',{base:preview.revision,sha:preview.sha,metadata:meta,checked});onUpdate('已建立 '+r.count+' 条索引。');onClose();}
+    try{const r=await api(base+'confirm',{base:preview.revision,sha:preview.sha,metadata:meta,checked});toast('已确认资料索引');onUpdate('已建立 '+r.count+' 条索引。');onClose();}
     catch(ex){fail(ex.message);}finally{wait(false);}
   }
   async function disable(){wait(true);try{await api(base+'invalidate',{base:preview.revision});onUpdate('已停用此索引。');onClose();}catch(e){fail(e.message);}finally{wait(false);}}

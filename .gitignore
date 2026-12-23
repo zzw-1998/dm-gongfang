@@ -132,3 +132,6 @@
 !/integration/qc.js
 !/frontend/src/qc.jsx
 !/test/qc.test.js
+!/integration/layout.js
+!/integration/components.js
+!/test/layout.test.js

@@ -1,8 +1,22 @@
 import React,{useEffect,useState} from 'react';
 import {useSafety} from './clinical-safety.jsx';
 import {ModelPicker} from './model-picker.jsx';
+import {useUiFeedback} from './ui-feedback.jsx';
 export const fixedTasks=[['ds','DS 审阅'],['ecs','ECS 审阅'],['crf','CRF 结构审阅'],['mapping','CDASH/SDTM 映射候选'],['fmea','FMEA 风险辅助'],['progress','项目进度简报']];
+function ScopePicker({docs,scope,onChange}){
+  const [filter,setFilter]=useState('');
+  const query=filter.trim().toLowerCase();
+  const shown=docs.filter(doc=>!query||[doc.kind,doc.name,doc.version].join(' ').toLowerCase().includes(query));
+  function toggle(id){onChange(scope.includes(id)?scope.filter(value=>value!==id):[...scope,id]);}
+  return <div className="review-scope">
+    <div className="review-scope-head"><span>限制检索资料（可选）</span><span className="count">已选 {scope.length} 份</span>{scope.length>0&&<button type="button" className="text-link" onClick={()=>onChange([])}>清空</button>}</div>
+    {docs.length>4&&<input aria-label="筛选资料" placeholder="筛选资料…" value={filter} onChange={e=>setFilter(e.target.value)}/>}
+    <div className="review-scope-list" role="group" aria-label="限制检索资料（可选）">{shown.map(doc=><label key={doc.id} className={'review-scope-row'+(scope.includes(doc.id)?' is-on':'')}><input type="checkbox" checked={scope.includes(doc.id)} onChange={()=>toggle(doc.id)}/><span className="doc-kind-badge">{doc.kind}</span><span className="review-scope-name">{doc.name}</span><small>{doc.version}</small></label>)}
+      {!shown.length&&<p className="qc-hint">没有匹配的资料</p>}</div>
+  </div>;
+}
 export function ReviewContext({project,tree,api,onReady,initialVersion='',initialKind=''}){
+  const {toast}=useUiFeedback();
   const initialTask=({DS:'ds',ECS:'ecs','已脱敏 CRF':'crf','数据字典':'crf',SDTM:'mapping',QC:'fmea','其他资料':'fmea'})[initialKind];
   const [task,setTask]=useState(initialTask||'ds'),[artifact,setArtifact]=useState(initialTask?initialVersion:''),[standard,setStandard]=useState('');
   const [scope,setScope]=useState([]),[connection,select]=useState(''),[profiles,setProfiles]=useState([]),[docs,setDocs]=useState([]);
@@ -25,7 +39,7 @@ export function ReviewContext({project,tree,api,onReady,initialVersion='',initia
     <label>任务<select aria-label="任务" value={task} onChange={e=>reset(setTask,e.target.value)}>{fixedTasks.map(([id,n])=><option key={id} value={id}>{n}</option>)}</select></label>
     <label>输入版本<select aria-label="输入版本" value={artifact} required={task!=='progress'} onChange={e=>reset(setArtifact,e.target.value)}><option value="">{task==='progress'?'使用项目事实':'请选择'}</option>{tree.files.map(f=><optgroup label={f.kind+' / '+f.name} key={f.id}>{f.versions.filter(v=>!['archived','invalid'].includes(v.state)).map(v=><option key={v.id} value={v.id}>{f.name} · V{v.version}</option>)}</optgroup>)}</select></label>
     <label>适用标准版本<input value={standard} maxLength={100} onChange={e=>{reset(setStandard,e.target.value);setHits([]);setCitations([]);}}/></label>
-    <label>限制检索资料（可选）<select multiple value={scope} onChange={e=>{reset(setScope,[...e.target.selectedOptions].map(o=>o.value));setHits([]);setCitations([]);}}>{docs.map(d=><option key={d.id} value={d.id}>{d.kind} · {d.name} {d.version}</option>)}</select></label>
+    <ScopePicker docs={docs} scope={scope} onChange={next=>{reset(setScope,next);setHits([]);setCitations([]);}}/>
     {<fieldset className="stack"><legend>选取引用条目</legend><label>变量、规则编号或关键词<input value={q} onChange={e=>setQ(e.target.value)}/></label>
       <button className="button secondary" type="button" disabled={!q.trim()} onClick={()=>act(async()=>{const rows=await api('knowledge/search',{project:project.id,q,...(scope.length?{files:scope}:{}),standard});setHits(old=>[...new Map([...old.filter(r=>citations.includes(r.id)),...rows].map(r=>[r.id,r])).values()]);})}>检索来源</button>
       {hits.map(r=><label key={r.id} className="approval-check"><input type="checkbox" checked={citations.includes(r.id)} onChange={e=>reset(setCitations,e.target.checked?[...citations,r.id]:citations.filter(v=>v!==r.id))}/>{r.name} · {r.locator} · {r.trust} · {r.body.slice(0,140)}</label>)}</fieldset>}
@@ -57,6 +71,6 @@ export function ReviewContext({project,tree,api,onReady,initialVersion='',initia
       {!final.final.findings.length&&<p>模型未返回需复核项。</p>}
       <details><summary>引用来源</summary>{final.final.citations.map(c=><p key={c.id}>{[c.id,c.source,c.version,c.locator].filter(Boolean).join(' · ')}</p>)}</details>
       <details><summary>可选：补充核实与处置记录</summary>{[['verifiedBy','核实人代号（选填）'],['disposition','处置说明（选填）'],['adoptionProof','线下核实凭证编号（选填）']].map(([key,label])=><label key={key}>{label}<input maxLength={160} value={adoption[key]||''} onChange={e=>setAdoption({...adoption,[key]:e.target.value})}/></label>)}</details>
-      <button type="button" className="button secondary" disabled={busy||saved} onClick={()=>act(async()=>{await api(base+'save',{ticket:final.ticket,confirm:true,...adoption});markSaved(true);})}>{saved?'已保存至项目审阅报告':'保存最终报告到项目'}</button></section>}
+      <button type="button" className="button secondary" disabled={busy||saved} onClick={()=>act(async()=>{await api(base+'save',{ticket:final.ticket,confirm:true,...adoption});markSaved(true);toast('已保存至项目审阅报告');})}>{saved?'已保存至项目审阅报告':'保存最终报告到项目'}</button></section>}
     {error&&<p role="alert" className="error">{error}</p>}</fieldset></form>;
 }

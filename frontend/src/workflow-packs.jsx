@@ -1,6 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import {Icon} from './icon.jsx';
-import {FileDropField} from './ui-feedback.jsx';
+import {FileDropField,useUiFeedback} from './ui-feedback.jsx';
 
 export function PresetFields({api,value,onChange,existing=false}){
   const [packs,set]=useState([]),[error,fail]=useState('');
@@ -15,6 +15,7 @@ export function PresetFields({api,value,onChange,existing=false}){
     </details>}{error&&<small role="alert">{error}</small>}</div>;
 }
 export function PackCatalog({api}){
+  const {confirm}=useUiFeedback();
   const [packs,set]=useState([]),[error,fail]=useState(''),[busy,wait]=useState(false);
   useEffect(()=>{let live=true;api('workflow-packs').then(r=>{if(live)set(r);}).catch(e=>{if(live)fail(e.message);});return()=>{live=false;};},[api]);
   async function act(fn){wait(true);fail('');try{set(await fn());}catch(e){fail(e.message);}finally{wait(false);}}
@@ -22,9 +23,11 @@ export function PackCatalog({api}){
     const href=URL.createObjectURL(new Blob([JSON.stringify({format,id,name,version,rows},null,2)],{type:'application/json'}));
     const link=document.createElement('a');link.href=href;link.download=id+'.workflow.json';link.click();setTimeout(()=>URL.revokeObjectURL(href),1000);
   }
-  return <section className="card stack"><h2>任务流程包</h2>{packs.map(p=><details className="desk-details" key={p.id}><summary>{p.name} · {p.rows.length} 项 · {p.enabled?'已启用':'已停用'}</summary>
+  async function removePack(p){if(!await confirm({title:'移除流程包',message:'确定移除「'+p.name+'」？',danger:true,confirmText:'移除'}))return;await act(()=>api('workflow-packs/remove',{id:p.id}));}
+  return <section className="card stack"><h2>任务流程包</h2>{packs.map(p=><details className="desk-details" key={p.id}><summary>{p.name} · {p.rows.length} 项 · {p.enabled?'已启用':'已停用'}{p.source==='file'?' · 文件'+(p.file?' '+p.file:''):''}{p.builtin?' · 内置':''}</summary>
     {p.rows.map(r=><div key={r.node+r.title}><small>{r.node}</small> {r.title}</div>)}
     <div className="switches"><button className="button secondary" disabled={busy} onClick={()=>act(()=>api('workflow-packs/toggle',{id:p.id,enabled:!p.enabled}))}>{p.enabled?'停用':'启用'}</button>
+    {!p.builtin&&<button type="button" className="text-link" disabled={busy} onClick={()=>removePack(p)}>移除</button>}
     <button className="text-link" onClick={()=>download(p)}>导出流程包</button></div></details>)}
     <FileDropField label="导入流程包（JSON）" accept=".json" disabled={busy} onFiles={file=>{if(file)act(async()=>{if(file.size>1024*1024)throw Error('流程包大小超过 1 MB。');const pack=JSON.parse(await file.text());return api('workflow-packs/import',{pack});});}}/>
     {error&&<p className="error" role="alert">{error}</p>}</section>;

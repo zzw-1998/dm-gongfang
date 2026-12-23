@@ -70,11 +70,40 @@ export function Overview({projects,api,onCreate,today,onResume}){
       <Panel title="最近动态" className="recent-events">{events.length?<ul className="dash-list">{events.slice(0,15).map((e,i)=><li key={i}><a className="event-row" href={e.url}><time dateTime={e.at}>{new Date(e.time).toLocaleDateString('zh-CN',{month:'numeric',day:'numeric'})}</time><span><strong>{e.project}</strong> · {e.title}{e.detail&&<small>{e.detail}</small>}</span></a></li>)}</ul>:none('暂无项目动态','sparkles')}</Panel>
     </div></div>;
 }
+function storedProjectView(){
+  try{return localStorage.getItem('dm.projects.view')==='list'?'list':'cards';}catch{return 'cards';}
+}
+function ProjectCard({p}){
+  const title=projectTitle(p),pct=p.total?Math.round(p.completed*100/p.total):null;
+  return <article className="project-card">
+    <div className="project-card-top"><span className="count">{p.code||'待补编号'}</span><span className="status-tag">{p.status==='archived'?'已归档':'进行中'}</span></div>
+    <a className="project-card-title" href={'#projects/'+p.id}>{title}</a>
+    {p.name&&p.name!==title&&<p className="project-card-sub">{p.name}</p>}
+    <div className="project-card-progress"><span>节点 {p.completed}/{p.total}</span><span>{pct==null?'':pct+'%'}</span>
+      {!!p.total&&<progress aria-label={title+'节点进度'} value={p.completed} max={p.total}/>}
+      <span className="project-card-enrolled">入组 {p.enrolled??'待登记'}</span></div>
+    <div className="project-card-links"><a href={'#projects/'+p.id+'/milestones'}>里程碑</a><a href={'#projects/'+p.id+'/qc'}>质控区</a><a href={'#projects/'+p.id+'/workspace'}>工作区</a></div>
+  </article>;
+}
+function ProjectListRow({p}){
+  const title=projectTitle(p);
+  return <div className="project-row project-list-row">
+    <a className="project-row-main" href={'#projects/'+p.id}><span className="folder-mini"><Icon name="folder" size={19}/></span><span className="project-row-copy">
+      <strong>{title}</strong><small>{p.completed} / {p.total} 个节点</small>
+      {!!p.total&&<progress aria-label={title+'节点进度'} value={p.completed} max={p.total}/>}</span>
+      <span className="status-tag">{p.status==='archived'?'已归档':'进行中'}</span></a>
+    <span className="project-card-links"><a href={'#projects/'+p.id+'/milestones'}>里程碑</a><a href={'#projects/'+p.id+'/qc'}>质控区</a><a href={'#projects/'+p.id+'/workspace'}>工作区</a></span>
+    <a className="project-row-go" href={'#projects/'+p.id} aria-label={'打开 '+title}><Icon name="arrow" size={16}/></a>
+  </div>;
+}
 export function ProjectList({projects}){
-  const [query,setQuery]=useState(''),[status,setStatus]=useState('active');
-  const matching=projects.filter(p=>p.status===status),visible=matching.filter(p=>matches(p,query));
+  const [query,setQuery]=useState(''),[status,setStatus]=useState('all'),[view,setView]=useState(storedProjectView);
+  const counts={all:projects.length,active:projects.filter(p=>p.status==='active').length,archived:projects.filter(p=>p.status==='archived').length};
+  const matching=status==='all'?projects:projects.filter(p=>p.status===status),visible=matching.filter(p=>matches(p,query));
+  function chooseView(next){setView(next);try{localStorage.setItem('dm.projects.view',next);}catch{}}
   return <section className="card projects project-directory"><div className="section-head"><div className="section-name"><h2>项目列表</h2><span className="count">{visible.length}</span></div>
-    <div className="list-controls"><label className="search"><Icon name="search" size={16}/><input className="seam" aria-label="搜索项目" value={query} onChange={e=>setQuery(e.target.value)} placeholder="编号、简称或名称"/></label>
-    <div className="segmented" role="group" aria-label="按项目状态筛选">{[['active','进行中'],['archived','已归档']].map(([value,label])=><button type="button" className="button" key={value} aria-pressed={status===value} onClick={()=>setStatus(value)}>{label}</button>)}</div></div></div>
-    {visible.length?<ul className="dash-list">{visible.map(p=><li key={p.id}><ProjectRow p={p}/></li>)}</ul>:<div className="quiet-empty"><span className="quiet-mark"><Icon name="folder" size={20}/></span><p>{query?'没有匹配的项目':status==='archived'?'暂无已归档项目':'暂无进行中的项目'}</p></div>}</section>;
+    <div className="list-controls project-controls"><label className="search"><Icon name="search" size={16}/><input className="seam" aria-label="搜索项目" value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索编号、简称或名称"/></label>
+    <div className="status-pills" role="group" aria-label="按项目状态筛选">{[['all','全部'],['active','进行中'],['archived','已归档']].map(([value,label])=><button type="button" key={value} aria-pressed={status===value} onClick={()=>setStatus(value)}>{label} {counts[value]}</button>)}</div>
+    <div className="segmented" role="group" aria-label="项目视图">{[['cards','卡片'],['list','列表']].map(([value,label])=><button type="button" className="button" key={value} aria-pressed={view===value} onClick={()=>chooseView(value)}>{label}</button>)}</div></div></div>
+    {visible.length?view==='cards'?<div className="project-cards">{visible.map(p=><ProjectCard key={p.id} p={p}/>)}</div>:<ul className="dash-list">{visible.map(p=><li key={p.id}><ProjectListRow p={p}/></li>)}</ul>:<div className="quiet-empty"><span className="quiet-mark"><Icon name="folder" size={20}/></span><p>{query?'没有匹配的项目':status==='archived'?'暂无已归档项目':status==='active'?'暂无进行中的项目':'暂无项目'}</p></div>}</section>;
 }

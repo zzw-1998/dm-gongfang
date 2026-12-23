@@ -24,6 +24,7 @@ import {appId,buildId,coreVersion} from './plugin-contract.js';
 import {projectWorkspace} from './workspace.js';
 import {localDesks} from './local-desks.js';
 import {backups} from './backup.js';
+import {describeLayout,resolveLayout} from './layout.js';
 
 const exec = promisify(execFile);
 const appDir = fileURLToPath(new URL('..', import.meta.url));
@@ -43,17 +44,19 @@ async function pickFolder() {
   return stdout.trim();
 }
 
-export function createServer({software = appDir, settingsFile = path.join(process.env.APPDATA || os.homedir(),'DMWorkbench','settings.json'), defaultRoot = path.join(process.env.LOCALAPPDATA || os.homedir(),'DMWorkbench','data'), override=process.env.DM_WORKBENCH_DATA, chooseFolder=pickFolder,apiFetch,crypt,catalogOptions,workspaceOptions,frontendRoot,reviewOptions,deskOptions}={}) {
-  const store = createStore({software,settingsFile,defaultRoot,override});
-  const services=coreServices(store,{apiFetch,crypt});
+export function createServer({software = appDir, home, componentsDir, pluginsDir, settingsFile, defaultRoot, override=process.env.DM_WORKBENCH_DATA, chooseFolder=pickFolder,apiFetch,crypt,catalogOptions,workspaceOptions,frontendRoot,reviewOptions,deskOptions}={}) {
+  const layout=resolveLayout({software,home,componentsDir,pluginsDir,defaultRoot,settingsFile});
+  const installRoot=layout.layered?path.join(process.env.LOCALAPPDATA||os.homedir(),'DMWorkbench','plugin-programs'):path.join(path.dirname(layout.defaultRoot),'plugin-programs');
+  const store = createStore({software:layout.software,settingsFile:layout.settingsFile,defaultRoot:layout.defaultRoot,override,componentsDir:layout.components});
+  const services=coreServices(store,{apiFetch,crypt,componentsDir:layout.components});
   const backup=backups(store);
-  const desks=localDesks(path.join(path.dirname(settingsFile),'local-launchers.json'),deskOptions);
+  const desks=localDesks(path.join(path.dirname(layout.settingsFile),'local-launchers.json'),deskOptions);
   const index=knowledge(store);
-  const kb=library(store),workspace=projectWorkspace(store,workspaceOptions),catalog=componentCatalog(store,software,{...catalogOptions,workspace,plugins:{installRoot:path.join(path.dirname(defaultRoot),'plugin-programs'),...catalogOptions?.plugins}});
+  const kb=library(store),workspace=projectWorkspace(store,workspaceOptions),catalog=componentCatalog(store,layout.software,{...catalogOptions,workspace,plugins:{installRoot,bundledDirs:layout.pluginDirs,...catalogOptions?.plugins}});
   const batches=knowledgeBatch(store,kb,index);
-  const forms=sopForms(store,kb,workspace,path.join(path.dirname(settingsFile),'form-layouts.json'));
+  const forms=sopForms(store,kb,workspace,{layoutFile:path.join(path.dirname(layout.settingsFile),'form-layouts.json'),componentsDir:layout.components});
   const qc=qcZone(store);
-  const dist = frontendRoot?path.resolve(frontendRoot):path.join(software,'dist');
+  const dist = frontendRoot?path.resolve(frontendRoot):path.join(layout.software,'dist');
   const review=fixedReviews(store,workspace,index,services,{...reviewOptions,sourceBytes:kb.bytes});
   const mcp=mcpBridge(store,workspace,index,catalog,kb);
   return http.createServer(async (req,res) => {
@@ -69,10 +72,10 @@ export function createServer({software = appDir, settingsFile = path.join(proces
       if(req.method==='GET'&&pathname==='/api/mcp/state')return json(200,mcp.state());
       if(req.method==='GET'&&pathname==='/api/clinical/policy')return json(200,{policyVersion,checks:attestations});
       if (req.method==='GET' && pathname==='/api/identity') return json(200,{app:appId,version:coreVersion,build:buildId});
-      if (req.method==='GET' && pathname==='/api/state') return json(200,store.state());
+      if (req.method==='GET' && pathname==='/api/state') {const current=store.state();return json(200,{...current,layout:describeLayout(layout,current.root)});}
       if (req.method==='GET' && pathname==='/api/backups') return json(200,backup.list());
       if(req.method==='GET'&&pathname==='/api/local-desks')return json(200,desks.list());
-      if(req.method==='GET'&&pathname==='/api/workflow-packs')return json(200,store.withDb(workflowPacks));
+      if(req.method==='GET'&&pathname==='/api/workflow-packs')return json(200,store.withDb(db=>workflowPacks(db,layout.components)));
       if(req.method==='GET' && pathname==='/api/connections') return json(200,services.connections());
       if(req.method==='GET'&&pathname==='/api/review/profiles')return json(200,review.profiles());
       if(req.method==='GET' && pathname==='/api/addons'){
@@ -182,7 +185,7 @@ export function createServer({software = appDir, settingsFile = path.join(proces
         if(pathname==='/api/connections/remove') {services.remove('api.profile.',input.id);return json(200,services.connections());}
         if(pathname==='/api/connections/draft-models')return json(200,await services.draftModels(input));
         if(pathname==='/api/connections/models') return json(200,await services.call(input,true));
-        if(pathname==='/api/workflow-packs/import'||pathname==='/api/workflow-packs/toggle')return json(200,manageWorkflowPack(store,pathname.split('/').pop(),input));
+        if(pathname==='/api/workflow-packs/import'||pathname==='/api/workflow-packs/toggle'||pathname==='/api/workflow-packs/remove')return json(200,manageWorkflowPack(store,pathname.split('/').pop(),input,layout.components));
         if(pathname==='/api/ask/preview')return json(200,services.preview(input));
         if(pathname==='/api/ask') return json(200,await services.call(input));
         if(pathname==='/api/addons/register') return json(200,services.install(input));

@@ -93,7 +93,7 @@ export function WorkflowPanel({tasks,workflow,archived,api,base,reload,focusNode
   const [edit,setEdit]=useState(null),[schedule,setSchedule]=useState(null),[newTitle,setTitle]=useState('');
   async function change(action,input={}){
     wait(true);fail('');report('');
-    try{await api(base+action,input);await reload();if(['toggle-step','toggle-child','set-task','save-step','save-child','next-step-round','task-dates'].includes(action))toast('已保存');if(action==='save-step'||action==='save-child')setEdit(null);if(action==='task-dates')setSchedule(null);if(action==='add-task')setTitle('');}
+    try{await api(base+action,input);await reload();if(['toggle-step','toggle-child','set-task','save-step','save-child','next-step-round','task-dates'].includes(action))toast('已更新里程碑');if(action==='save-step'||action==='save-child')setEdit(null);if(action==='task-dates')setSchedule(null);if(action==='add-task')setTitle('');}
     catch(e){fail(e.message);}finally{wait(false);}
   }
   const needsDefaults=tasks.some(t=>t.missing_defaults)||['合同签订','项目启动','项目执行','项目结束'].some(v=>!tasks.some(t=>t.title===v));

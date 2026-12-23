@@ -7,6 +7,17 @@ import {extractPlugin} from './plugin-archive.js';
 
 const trust=JSON.parse(fs.readFileSync(new URL('./plugin-trust.json',import.meta.url),'utf8'));
 const safeId=s=>typeof s==='string'&&/^[a-z][a-z0-9-]{0,62}$/.test(s);
+function uniqueDirs(list){
+  const out=[],seen=new Set();
+  for(const item of list||[]){
+    if(!item)continue;
+    const resolved=path.resolve(item);
+    const key=process.platform==='win32'?resolved.toLowerCase():resolved;
+    if(seen.has(key))continue;
+    seen.add(key);out.push(resolved);
+  }
+  return out;
+}
 const safeVersion=s=>typeof s==='string'&&/^\d{1,7}\.\d{1,7}\.\d{1,7}$/.test(s);
 const children=folder=>fs.existsSync(folder)?fs.readdirSync(folder,{withFileTypes:true}):[];
 function inside(parent,file){
@@ -20,8 +31,8 @@ function noLinks(location){
     if(fs.existsSync(cur)&&fs.lstatSync(cur).isSymbolicLink())throw Error('插件存储路径不能包含外部链接。');
   }
 }
-export function pluginHost(store,software,{pins=trust,installRoot}={}){
-  const bundled=path.join(software,'optional');
+export function pluginHost(store,software,{pins=trust,installRoot,pluginsDir,bundledDirs}={}){
+  const scanDirs=uniqueDirs(Array.isArray(bundledDirs)?bundledDirs:pluginsDir?[pluginsDir,path.join(software,'optional')]:[path.join(software,'plugins'),path.join(software,'optional')]);
   const busy=new Map();
   function verify(folder,approved){
     const file=path.join(folder,'plugin.json');
@@ -44,28 +55,34 @@ export function pluginHost(store,software,{pins=trust,installRoot}={}){
     noLinks(root);return root;
   }
   function scan(){
-    const found=[],faults=[];
+    const found=[],faults=[],seen=new Set();
     function inspect(folder,id,slot,origin){
       try{
         noLinks(folder);
         const entry=verify(folder),m=entry.manifest;
         if(m.plugin_id!==id||(slot&&m.version!==slot))throw Error('包内容与安装位置不匹配。');
+        const key=m.plugin_id+'\0'+m.version+'\0'+origin;
+        if(seen.has(key))return;
+        seen.add(key);
         found.push({...entry,origin});
       }catch(error){faults.push({id,version:slot||'',origin,health:'fault',message:error.code?'插件文件无法读取。':error.message});}
     }
-    try{
-      noLinks(bundled);
-      for(const item of children(bundled)){
-        if(!safeId(item.name))continue;
-        const folder=path.join(bundled,item.name);
-        if(item.isSymbolicLink()){faults.push({id:item.name,health:'fault',message:'插件目录不能为链接。'});continue;}
-        if(!item.isDirectory())continue;
-        if(fs.existsSync(path.join(folder,'plugin.json'))||fs.existsSync(path.join(folder,'bundle.json')))inspect(folder,item.name,null,'bundled');
-        const versions=path.join(folder,'versions');
-        noLinks(versions);
-        for(const v of children(versions))if(safeVersion(v.name))inspect(path.join(versions,v.name),item.name,v.name,'available');
-      }
-    }catch{faults.push({id:'bundled',health:'fault',message:'随包目录无法读取。'});}
+    for(const bundled of scanDirs){
+      if(!fs.existsSync(bundled))continue;
+      try{
+        noLinks(bundled);
+        for(const item of children(bundled)){
+          if(!safeId(item.name))continue;
+          const folder=path.join(bundled,item.name);
+          if(item.isSymbolicLink()){faults.push({id:item.name,health:'fault',message:'插件目录不能为链接。'});continue;}
+          if(!item.isDirectory())continue;
+          if(fs.existsSync(path.join(folder,'plugin.json'))||fs.existsSync(path.join(folder,'bundle.json')))inspect(folder,item.name,null,'bundled');
+          const versions=path.join(folder,'versions');
+          noLinks(versions);
+          for(const v of children(versions))if(safeVersion(v.name))inspect(path.join(versions,v.name),item.name,v.name,'available');
+        }
+      }catch{faults.push({id:'bundled',health:'fault',message:'随包目录无法读取。'});}
+    }
     try{
       const root=managed();
       for(const id of children(root)){

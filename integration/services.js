@@ -1,3 +1,4 @@
+import {readAddonFiles,removeAddonFile,validateAddonManifest,writeAddonFile} from './components.js';
 import {policyIssues,policyVersion,riskSignals,systemPrompt} from './clinical-policy.js';
 import {proxyAddress,tunnelFetch} from './proxy.js';
 import {createHash,randomUUID} from 'node:crypto';
@@ -64,7 +65,7 @@ function idOf(input) {
 }
 const safeProfile=({id,name,base,model,sealed,region,allowProjectCloud,proxy=''})=>({id,name,base,model,proxy,hasKey:!!sealed,region:region||'',allowProjectCloud:allowProjectCloud===true});
 
-export function coreServices(store,{apiFetch=fetch,crypt=protect,proxyFetch=tunnelFetch}={}) {
+export function coreServices(store,{apiFetch=fetch,crypt=protect,proxyFetch=tunnelFetch,componentsDir=''}={}) {
   const previews=new Map(),signals=new Map();
   const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
   function assess(input,profile,content,context={}){
@@ -90,7 +91,11 @@ export function coreServices(store,{apiFetch=fetch,crypt=protect,proxyFetch=tunn
     return {token,blockers:result.issues,policyVersion,destination:profile.base,proxy:profile.proxy||'',prompt};
   }
   const profiles=()=>store.records('api.profile.');
-  const addons=()=>store.records('addon.');
+  const addons=()=>{
+    const files=componentsDir?readAddonFiles(componentsDir).items:[];
+    const seen=new Set(files.map(item=>item.id));
+    return [...files,...store.records('addon.').filter(item=>item&&!seen.has(item.id)).map(item=>({...item,source:'db'}))];
+  };
   function connections() {return {profiles:profiles().map(safeProfile),presets};}
   function save(input) {
     const id=input.id?idOf(input.id):randomUUID(),url=parseAddress(input.base);
@@ -181,13 +186,15 @@ export function coreServices(store,{apiFetch=fetch,crypt=protect,proxyFetch=tunn
     return {reply};
   }
   function install(manifest) {
-    if(!manifest||manifest.format!=='dm-addon-v1'||Object.keys(manifest).some(k=>!['format','id','name','version','entry'].includes(k))) throw Error('请选择仅含组件描述的 dm-addon-v1 清单。');
-    const id=idOf(manifest.id),name=textField(manifest.name,80,'组件名称'),version=textField(manifest.version,40,'组件版本');
-    const url=parseAddress(manifest.entry);
-    if(!local(url)) throw Error('组件入口须为本机 HTTP 或 HTTPS 地址。');
-    store.updateRecord('addon.'+id,()=>({id,name,version,entry:url.href}));
+    const item=validateAddonManifest(manifest);
+    if(componentsDir){writeAddonFile(componentsDir,item);store.updateRecord('addon.'+item.id,()=>null);}
+    else store.updateRecord('addon.'+item.id,()=>({id:item.id,name:item.name,version:item.version,entry:item.entry}));
     return {addons:addons()};
   }
-  function remove(prefix,id) { store.updateRecord(prefix+idOf(id),()=>null); }
+  function remove(prefix,id) {
+    const key=idOf(id);
+    if(prefix==='addon.'&&componentsDir)removeAddonFile(componentsDir,key);
+    store.updateRecord(prefix+key,()=>null);
+  }
   return {connections,save,call,draftModels,preview,assess,addons,install,remove};
 }

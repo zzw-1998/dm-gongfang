@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.0] - 2026-12-23
+
+Build `20261223.1`.
+
+- Finalized UI: hover float, sidebar icon micro-zoom, Night Mist dark theme, `Ctrl+K` command palette, project cockpit, and a resizable workspace split.
+- Four-layer directories: `app/` (software), `components/` (JSON components), `plugins/` (verified plugins), and `data/` (local workbench, created on first launch).
+- Single-file JSON components: one `*.workflow.json`, `*.form.json`, or `*.addon.json` file is one component.
+- Team distribution packaging stages that four-layer layout and does not include `data/`.
+
 ## 0.4.1 — 2026-12-21
 
 Build `20261221.1`. Focuses on offline multi-round CRF/deliverable QC tracking and usable in-memory outbound guardrails for fixed AI reviews.

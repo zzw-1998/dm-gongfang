@@ -3,7 +3,7 @@ import {createPortal} from 'react-dom';
 import {ModelPicker} from './model-picker.jsx';
 import {Icon} from './icon.jsx';
 
-export function WorkspaceChat({project,api,files,configure,profilesRevision,draft,onResult,onShow,hasDrafts,onClear,previewHost,onPreflight}){
+export function WorkspaceChat({project,api,files,configure,profilesRevision,draft,onResult,onShow,hasDrafts,onClear,previewHost,onPreflight,expanded=false,onToggleExpand,onFocusDraft}){
   const [profiles,setProfiles]=useState([]),[selected,select]=useState(''),[model,setModel]=useState(null);
   const [question,write]=useState(''),[refs,setRefs]=useState([]),[thread,setThread]=useState({scope:'',messages:[]});
   const [ranges,setRanges]=useState({});
@@ -62,6 +62,8 @@ export function WorkspaceChat({project,api,files,configure,profilesRevision,draf
   </section>,previewHost);
   return <section className="workspace-chat" aria-label="项目 AI 对话">
     <div className="section-head"><h3><Icon name="sparkles" size={16}/>AI 对话</h3><div className="switches">
+      {hasDrafts&&<button type="button" className="chat-draft-badge" onClick={onFocusDraft}>已生成草稿，见右侧 →</button>}
+      {onToggleExpand&&<button type="button" className="chip-link" aria-pressed={!!expanded} onClick={onToggleExpand}>{expanded?'收起对话':'展开对话'}</button>}
       {hasDrafts&&<button type="button" className="chip-link" onClick={()=>onShow()}>查看草稿</button>}
       {(messages.length>0||hasDrafts)&&<button type="button" className="chip-link" disabled={busy} onClick={onClear}>清空</button>}
     </div></div>

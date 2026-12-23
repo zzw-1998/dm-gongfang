@@ -1,3 +1,5 @@
+import {readWorkflowFiles,removeWorkflowFile,writeWorkflowFile} from './components.js';
+
 const setupDM=['确认数据管理范围与交付计划','审阅方案并定稿 CRF','制定 DMP 和数据核查计划','编制 DS、ECS 与访视配置','完成数据库 UAT 与上线审批'];
 const runDM=['复核采集数据与质疑','核对外部数据及安全性数据','复核医学编码和方案偏离','评估数据库变更并复测'];
 const closeDM=['清理未结质疑并进行盲态数据审核','完成冻结、锁库与数据交付','归档数据管理文件'];
@@ -14,14 +16,28 @@ function pack(id,name,dm,random){
   ]};
 }
 const builtins=[pack('randomization','单纯随机化',false,true),pack('data-management','完整数据管理',true,false),pack('combined','随机化 + 数据管理',true,true)];
+const builtinIds=new Set(builtins.map(item=>item.id));
 const packKey='workflow.pack.',toggleKey='workflow.disabled.';
-export function workflowPacks(db){
+export function builtinWorkflowPacks(){return JSON.parse(JSON.stringify(builtins));}
+function packBody(p){return {format:p.format,id:p.id,name:p.name,version:p.version,rows:p.rows};}
+export function workflowPacks(db,componentsDir=''){
   const records=prefix=>db.prepare('SELECT value FROM integrated_meta WHERE key GLOB ? ORDER BY key').all(prefix+'*').map(r=>JSON.parse(r.value));
   const disabled=new Set(records(toggleKey));
-  return [...builtins,...records(packKey)].map(p=>({...p,enabled:!disabled.has(p.id),builtin:builtins.some(b=>b.id===p.id)}));
+  const files=componentsDir?readWorkflowFiles(componentsDir,validatePack).items:[];
+  const fileBuiltin=new Map(),custom=[];
+  for(const item of files){if(builtinIds.has(item.id)){if(!fileBuiltin.has(item.id))fileBuiltin.set(item.id,item);}else custom.push(item);}
+  const seen=new Set(),packs=[];
+  for(const item of builtinWorkflowPacks()){
+    const file=fileBuiltin.get(item.id);
+    const next=file?{...file,builtin:true,source:'file',file:file.file}:{...item,builtin:true,source:'builtin'};
+    packs.push(next);seen.add(next.id);
+  }
+  for(const item of custom){if(seen.has(item.id))continue;packs.push({...item,builtin:false,source:'file',file:item.file});seen.add(item.id);}
+  for(const item of records(packKey)){if(!item||typeof item.id!=='string'||seen.has(item.id))continue;packs.push({...item,builtin:false,source:'db'});seen.add(item.id);}
+  return packs.map(p=>({...p,enabled:!disabled.has(p.id)}));
 }
 function validText(s,max){return typeof s==='string'&&s.trim()&&s.length<=max&&!/[\u0000-\u001f]/.test(s);}
-function validatePack(p){
+export function validatePack(p){
   if(!p||p.format!=='dm-workflow-pack-v1'||typeof p.id!=='string'||!/^[a-z0-9][a-z0-9-]{0,63}$/.test(p.id)||!validText(p.name,80)||!validText(p.version,30)||!Array.isArray(p.rows)||!p.rows.length||p.rows.length>500)throw Error('流程包需要有效的标识、名称、版本及 1 至 500 条步骤。');
   const seen=new Set(),phases=new Map();
   const clean=p.rows.map(r=>{
@@ -36,14 +52,25 @@ function validatePack(p){
   });
   return {format:p.format,id:p.id,name:p.name.trim(),version:p.version.trim(),rows:clean};
 }
-export function manageWorkflowPack(store,action,input){
+export function manageWorkflowPack(store,action,input,componentsDir=''){
   if(action==='import'){
     const p=validatePack(input.pack);
-    if(p.id==='basic'||builtins.some(b=>b.id===p.id))throw Error('自定义流程包请使用独立标识。');
-    store.updateRecord(packKey+p.id,old=>{if(old&&old.version===p.version&&JSON.stringify(old)!==JSON.stringify(p))throw Error('此版本内容已改变，请使用新版本号。');return p;});
+    if(p.id==='basic'||builtinIds.has(p.id))throw Error('自定义流程包请使用独立标识。');
+    if(componentsDir){
+      const old=store.withDb(db=>workflowPacks(db,componentsDir).find(item=>item.id===p.id));
+      if(old&&old.version===p.version&&JSON.stringify(packBody(old))!==JSON.stringify(p))throw Error('此版本内容已改变，请使用新版本号。');
+      writeWorkflowFile(componentsDir,p);
+      store.updateRecord(packKey+p.id,()=>null);
+    }else store.updateRecord(packKey+p.id,old=>{if(old&&old.version===p.version&&JSON.stringify(old)!==JSON.stringify(p))throw Error('此版本内容已改变，请使用新版本号。');return p;});
+  }else if(action==='remove'){
+    if(typeof input?.id!=='string'||!input.id.trim())throw Error('请选择已登记的流程包。');
+    if(builtinIds.has(input.id))throw Error('内置流程包只能停用，不能移除。');
+    if(componentsDir)removeWorkflowFile(componentsDir,input.id);
+    store.updateRecord(packKey+input.id,()=>null);
+    store.updateRecord(toggleKey+input.id,()=>null);
   }else{
-    if(typeof input.enabled!=='boolean'||!store.withDb(db=>workflowPacks(db).some(p=>p.id===input.id)))throw Error('请选择已登记的流程包。');
+    if(typeof input.enabled!=='boolean'||!store.withDb(db=>workflowPacks(db,componentsDir).some(p=>p.id===input.id)))throw Error('请选择已登记的流程包。');
     store.updateRecord(toggleKey+input.id,()=>input.enabled?null:input.id);
   }
-  return store.withDb(workflowPacks);
+  return store.withDb(db=>workflowPacks(db,componentsDir));
 }
